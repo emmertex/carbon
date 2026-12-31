@@ -66,6 +66,7 @@ export function SelectedAddTaskButtons({
         afterCreate(created.id);
       }}
       onAddSubtask={() => {
+        if (useStore.getState().collapsed.has(itemId)) useStore.getState().toggleCollapsed(itemId);
         const created = mutate((db, dev) =>
           createItem(db, dev, {
             title: '',

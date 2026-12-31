@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react';
+import { ItemLinks } from '@/components/ItemLinks';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Timer, Square } from 'lucide-react';
 import {
@@ -14,10 +15,7 @@ import { useQuery } from '@/hooks/useQuery';
 import { mutate } from '@/lib/mutate';
 import { useStore, getCurrentUserId } from '@/lib/store';
 import { createFromQuickAdd } from '@/lib/quickadd';
-import {
-  trackingStartSession,
-  trackingStopActive,
-} from '@/lib/trackingLifecycle';
+import { trackingStartSession, trackingStopActive } from '@/lib/trackingLifecycle';
 import { enrichItems } from '@/lib/enrich';
 import { filterByPrefs } from '@/lib/filter-expr';
 import { applySort, getPrefs, savePrefs, type ViewPrefs } from '@/lib/views';
@@ -25,7 +23,7 @@ import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { QuickAdd } from '@/components/QuickAdd';
 import { TaskTree } from '@/components/TaskTree';
 import { TaskList } from '@/components/TaskList';
-import { FiltersToggle } from '@/components/FiltersToggle';
+import { ViewToolbar } from '@/components/FiltersToggle';
 import { ViewControls } from '@/components/ViewControls';
 import { ViewRow } from '@/components/ViewRow';
 import { ProjectGlyph } from '@/components/ProjectGlyph';
@@ -40,11 +38,7 @@ export function ContainerView() {
   const select = useStore((s) => s.select);
   const openDetail = useStore((s) => s.openDetail);
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersId = useId();
-  const [prefs, setPrefs] = useState<ViewPrefs>(() =>
-    getPrefs(`project:${id}`),
-  );
+  const [prefs, setPrefs] = useState<ViewPrefs>(() => getPrefs(`project:${id}`));
   useEffect(() => setPrefs(getPrefs(`project:${id}`)), [id]);
   function updatePrefs(p: ViewPrefs) {
     setPrefs(p);
@@ -74,10 +68,7 @@ export function ContainerView() {
       // Only the flat view renders `rows`; in tree mode (default) TaskTree renders
       // and enriches its own rows, so skip a full-subtree enrich that's discarded.
       const rows = flatMode
-        ? enrichItems(
-            db,
-            applySort(filterByPrefs(db, tasks, prefs), prefs.sort),
-          )
+        ? enrichItems(db, applySort(filterByPrefs(db, tasks, prefs), prefs.sort))
         : [];
       const ctx = getTimeContext(db, getCurrentUserId());
       const tracking = ctx.session?.item_id === id && !ctx.paused;
@@ -86,11 +77,7 @@ export function ContainerView() {
       // page header, not a collapsible row — collapsing it would hide everything.
       // Drives ViewRow's Collapse/Expand All.
       const containerIds = [
-        ...new Set(
-          desc
-            .map((c) => c.parent_id)
-            .filter((p): p is string => !!p && p !== id),
-        ),
+        ...new Set(desc.map((c) => c.parent_id).filter((p): p is string => !!p && p !== id)),
       ];
       return { item, rows, tracking, containerIds };
     },
@@ -115,10 +102,7 @@ export function ContainerView() {
     else void trackingStartSession(id);
   }
 
-  function create(
-    text: string,
-    type: 'task' | 'note' = isNotesProject ? 'note' : 'task',
-  ) {
+  function create(text: string, type: 'task' | 'note' = isNotesProject ? 'note' : 'task') {
     mutate((db, dev) =>
       createFromQuickAdd(db, dev, text, {
         parentId: id,
@@ -158,16 +142,9 @@ export function ContainerView() {
           >
             {item.title || (isProject ? 'Untitled project' : 'Untitled')}
           </h1>
-          {item.note && (
-            <Markdown className="mt-2 text-text-muted">{item.note}</Markdown>
-          )}
+          {item.note && <Markdown className="mt-2 text-text-muted">{item.note}</Markdown>}
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          <FiltersToggle
-            open={filtersOpen}
-            onToggle={() => setFiltersOpen((open) => !open)}
-            controlsId={filtersId}
-          />
           <button
             onClick={toggleTrack}
             className={cn(
@@ -176,19 +153,23 @@ export function ContainerView() {
                 ? 'border-danger text-danger hover:bg-surface-2'
                 : 'border-border text-text-muted hover:bg-surface-2 hover:text-text',
             )}
-            title={
-              tracking ? 'Stop tracking time' : 'Record time on this project'
-            }
+            title={tracking ? 'Stop tracking time' : 'Record time on this project'}
           >
-            {tracking ? (
-              <Square size={14} fill="currentColor" />
-            ) : (
-              <Timer size={14} />
-            )}
+            {tracking ? <Square size={14} fill="currentColor" /> : <Timer size={14} />}
             {tracking ? 'Stop' : 'Record Time'}
           </button>
         </div>
       </div>
+
+      <ViewToolbar
+        prefs={prefs}
+        onChange={updatePrefs}
+        filters={
+          <ViewControls prefs={prefs} onChange={updatePrefs} tags={tags} projects={projects} />
+        }
+      >
+        <ViewRow className="mb-3" collapseIds={flatMode ? undefined : containerIds} />
+      </ViewToolbar>
 
       <div className="mb-3">
         <QuickAdd
@@ -203,20 +184,6 @@ export function ContainerView() {
           allowNote
           defaultKind={isNotesProject ? 'note' : 'task'}
           currentProjectId={isProject ? id : null}
-        />
-      </div>
-
-      <div id={filtersId} hidden={!filtersOpen}>
-        <ViewControls
-          prefs={prefs}
-          onChange={updatePrefs}
-          tags={tags}
-          projects={projects}
-        />
-
-        <ViewRow
-          className="mb-3"
-          collapseIds={flatMode ? undefined : containerIds}
         />
       </div>
 
@@ -235,6 +202,7 @@ export function ContainerView() {
           expr={prefs.mode === 'advanced' ? prefs.expr : null}
         />
       )}
+      {item.type === 'task' && <ItemLinks key={id} id={id} />}
     </div>
   );
 }

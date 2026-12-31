@@ -587,4 +587,24 @@ MIGRATIONS.push({
   run: recodeLegacyClocks,
 });
 
+MIGRATIONS.push({
+  version: 28,
+  // Symmetric references are independent of scheduling dependencies. Never
+  // cascade-delete them: a trashed endpoint can later be restored.
+  up: `
+    CREATE TABLE IF NOT EXISTS item_links (
+      item_id TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      deleted INTEGER NOT NULL,
+      ts INTEGER NOT NULL,
+      device_id TEXT NOT NULL,
+      op_id TEXT NOT NULL,
+      PRIMARY KEY(item_id,target_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_item_links_target ON item_links(target_id,item_id);
+    CREATE INDEX IF NOT EXISTS idx_record_ops_link ON record_ops(entity) WHERE entity='item_link';
+    CREATE INDEX IF NOT EXISTS idx_link_target_record ON record_ops(json_extract(data,'$.target_id')) WHERE entity='item_link';
+  `,
+});
+
 export const LATEST_SCHEMA_VERSION =MIGRATIONS[MIGRATIONS.length - 1]!.version;

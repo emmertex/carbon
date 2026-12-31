@@ -5,6 +5,7 @@ export * from "./schema";
 export * from "./migrate";
 export * from "./crdt";
 export * from "./records";
+export * from "./item-links";
 export * from "./sync-epoch";
 export * from "./repo";
 export * from "./backup-manifest";

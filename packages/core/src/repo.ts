@@ -1,3 +1,4 @@
+import { applyItemLink } from "./item-links";
 import { applyReviewEntry } from './review-progress';
 import { v4 as uuidv4 } from "uuid";
 import type { Db, Row } from "./db";
@@ -3030,6 +3031,8 @@ export function applyRecordOp(db: Db, op: RecordOp): void {
       return upsertTag(db, op.data as Tag);
     case "item_tag":
       return upsertItemTag(db, op.data as ItemTag);
+    case "item_link":
+      return applyItemLink(db, op);
     case "item_dep":
       return upsertItemDep(db, op.data as ItemDep);
     case "user":
@@ -3153,7 +3156,7 @@ export function ingestRecordOps(
 /** Batch-fetch items by id (chunked `IN (...)`, matching `subtreeIds`'s pattern)
  *  instead of one `getItem` query per id — used by `sharedRoots` so it doesn't
  *  do up to two per-row lookups. */
-function getItemsByIds(db: Db, ids: string[]): Map<string, Item> {
+export function getItemsByIds(db: Db, ids: string[]): Map<string, Item> {
   const out = new Map<string, Item>();
   const unique = [...new Set(ids)];
   for (let i = 0; i < unique.length; i += SUBTREE_BATCH) {

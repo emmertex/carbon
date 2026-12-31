@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.0.0 · testing
+
+- Expand and collapse whole branches in Today, Inbox, Flagged, All Tasks and saved views. Focus still makes the selected item the parent for new tasks. Plan and Forecast retain their own GTD grouping.
+- Search local tasks, projects, notes and recipes with Ctrl/Cmd+K. Open Filter, Sort or Display directly. Clear active filters even with controls hidden.
+- Browse Notes and Recipes by project in a list or gallery. Pin documents, edit titles and link tasks and documents in either direction. Dependency and parent relationships are unchanged.
+- Edit structured recipes, paste text, adjust servings, follow steps with visual timers and generate a linked shopping list. Fixed package weights and fractional servings.
+- Open time reports for common work periods with a single click. Plan now uses the local day for carry-over.
+- Preview backup counts before merging. Older supported databases migrate in a temporary copy first. Offline imports can map work to this device.
+- Schema 28 adds item links. Upgrade the server first for link sync. Older clients continue exchanging existing operations. See [the upgrade checklist](docs/v2-upgrade.md).
+
 ## v1.3.6
 **Smoother in large workspaces**
 

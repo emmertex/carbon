@@ -1,3 +1,4 @@
+import { itemLinkId } from "./item-links";
 // Sync-epoch log rebuild + setting record_op compaction.
 //
 // Tier 1 (compactSettingRecordOps): prune LWW-loser `setting` record_ops without
@@ -445,6 +446,13 @@ export function rebuildSyncLogFromMaterialization(
 
   for (const row of db.all<{id: string; user_id: string; item_id: string; cycle: string; entry_key: string; value: string; ts: number; device_id: string; op_id: string}>("SELECT * FROM review_progress")) {
     records.push({ entity: 'review_progress', row_id: row.id, clock: { id: row.op_id, ts: row.ts, device_id: row.device_id }, data: { id: row.id, user_id: row.user_id, item_id: row.item_id, cycle: row.cycle, entry_key: row.entry_key, value: JSON.parse(row.value) } });
+  }
+  for (const row of db.all<{item_id: string; target_id: string; deleted: number; ts: number; device_id: string; op_id: string}>("SELECT * FROM item_links")) {
+    records.push({
+      entity: "item_link", row_id: itemLinkId(row.item_id, row.target_id),
+      clock: { id: row.op_id, ts: row.ts, device_id: row.device_id },
+      data: { item_id: row.item_id, target_id: row.target_id, deleted: bool(row.deleted) },
+    });
   }
   for (const s of settings) {
     records.push({ entity: "setting", row_id: s.row_id, data: s.data });

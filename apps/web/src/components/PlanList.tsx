@@ -349,21 +349,31 @@ export function PlanList({
   );
 }
 
-/** The Nested/Flat actions toggle, bound to the shared `planGrouping` UI pref.
- *  Reused standalone by Plan/Forecast and composed into the View row. */
-export function GroupingToggle({ className }: { className?: string }) {
-  const grouping = useStore((s) => s.uiPrefs.planGrouping);
+/** Plan and Forecast surface available actions, never arbitrary descendants.
+ * Main task lists can independently opt into those same two presentations. */
+export function GroupingToggle({
+  className,
+  outline = false,
+}: {
+  className?: string;
+  outline?: boolean;
+}) {
+  const grouping = useStore((s) => outline ? s.uiPrefs.listGrouping : s.uiPrefs.planGrouping);
   const setUiPrefs = useStore((s) => s.setUiPrefs);
   return (
-    <div className={cn("flex items-center gap-1.5 text-xs", className)}>
+    <div className={cn("flex max-w-full items-center gap-1.5 text-xs", className)}>
       <span className="text-text-faint">List</span>
-      <SegmentedControl<"nested" | "flat">
+      <SegmentedControl<"outline" | "nested" | "flat">
         value={grouping}
-        onChange={(v) => setUiPrefs({ planGrouping: v })}
+        onChange={(v) => {
+          if (outline) setUiPrefs({ listGrouping: v });
+          else if (v !== "outline") setUiPrefs({ planGrouping: v });
+        }}
         segmentClassName="px-2.5"
         options={[
-          { value: "nested", label: "Nested" },
-          { value: "flat", label: "Flat" },
+          ...(outline ? [{ value: "outline" as const, label: "Outline", title: "Show the task tree" }] : []),
+          { value: "nested", label: "Nested", title: "Available actions under their parent" },
+          { value: "flat", label: "Flat", title: "Available actions only" },
         ]}
       />
     </div>

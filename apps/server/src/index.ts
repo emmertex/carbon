@@ -1318,6 +1318,7 @@ export function buildTenantApp(
       since?: number;
       rsince?: number;
       reviewSince?: number;
+      linkSince?: number;
       ops?: Op[];
       recordOps?: RecordOp[];
       need?: string[];
@@ -1684,6 +1685,7 @@ export function buildTenantApp(
           deadline: Date.now() + SYNC_PULL_BUDGET_MS,
         },
         body.reviewSince,
+        body.linkSince,
       );
       return c.json({ ...page, ...envelope });
     } catch (error) {

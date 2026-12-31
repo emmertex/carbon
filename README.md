@@ -3,6 +3,12 @@
 Task management with projects, notes, recurring tasks, time tracking and offline storage.
 Use Carbon locally, connect to a hosted workspace, or run your own sync server.
 
+## Testing v2
+
+Run `npm run preview:v2` for a local web preview at http://127.0.0.1:3043
+or `npm run trial` for a self-contained offline HTML build.
+Read the [upgrade and backup checklist](docs/v2-upgrade.md) before testing with real data.
+
 ## Development
 
 ```sh

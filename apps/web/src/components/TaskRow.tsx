@@ -48,7 +48,7 @@ function actionCls(active: boolean, activeClass: string, expanded: boolean) {
     'mt-0.5 shrink-0 rounded p-0.5 transition-opacity',
     active
       ? activeClass
-      : cn('text-text-faint hover:text-text', expanded ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'),
+      : cn('text-text-faint hover:text-text', expanded ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100'),
   );
 }
 
@@ -242,7 +242,13 @@ export function TaskRow({
         else select(item.id);
       }}
       onContextMenu={openContextMenu}
-      style={padLeft ? { paddingLeft: padLeft } : undefined}
+      style={padLeft ? {
+        paddingLeft: padLeft,
+        backgroundImage: 'linear-gradient(to right, var(--border), var(--border))',
+        backgroundSize: '1px 100%',
+        backgroundPosition: `calc(${padLeft} - 0.5rem) 0`,
+        backgroundRepeat: 'no-repeat',
+      } : undefined}
       className={cn(
         'group flex cursor-pointer items-start gap-2.5 rounded-lg px-3 transition-colors',
         noteCard ? 'min-h-[5.75rem] py-2.5' : expanded ? 'py-3' : 'py-2',
@@ -251,6 +257,22 @@ export function TaskRow({
         onHold && !done && 'opacity-50',
       )}
     >
+      {onToggleCollapse ? (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleCollapse();
+          }}
+          className="-ml-1 shrink-0 rounded mt-0.5 p-0.5 text-text-muted hover:text-text"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Expand' : 'Collapse'}
+        >
+          <ChevronRight
+            size={14}
+            className={cn('transition-transform', !collapsed && 'rotate-90')}
+          />
+        </button>
+      ) : <span aria-hidden className="hidden w-3.5 shrink-0 sm:block"/>}
       {isNote ? (
         // A note can't be completed from the row, so its leading slot is imagery,
         // not a completion ring: the thumbnail on a card, or the bare glyph at
@@ -303,21 +325,6 @@ export function TaskRow({
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          {onToggleCollapse && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleCollapse();
-              }}
-              className="-ml-1 shrink-0 rounded p-0.5 text-text-faint hover:text-text"
-              aria-label={collapsed ? 'Expand' : 'Collapse'}
-            >
-              <ChevronRight
-                size={14}
-                className={cn('transition-transform', !collapsed && 'rotate-90')}
-              />
-            </button>
-          )}
           {item.sys_kind && (
             // Marks a Carbon-authored system notice (federation offer, billing, …).
             <Sparkles
@@ -330,6 +337,7 @@ export function TaskRow({
             <span
               className={cn(
                 'truncate text-sm',
+                hasChildren && 'font-semibold',
                 done ? 'text-text-faint line-through' : blocked ? 'text-text-muted' : 'text-text',
               )}
             >
@@ -459,7 +467,7 @@ export function TaskRow({
                 e.stopPropagation();
                 focus(item);
               }}
-              className={actionCls(false, '', expanded)}
+              className={actionCls(false, '', selected)}
               aria-label="Focus on this task"
               title="Focus on this task"
             >

@@ -41,7 +41,23 @@ left as literal text:
 The agent matches task, list and tag names. View command usage in
 **Settings → Natural-language commands**.
 
-### Notes
+### Notes and recipes
+
+Open **Notes** or **Recipes** in the sidebar. Search titles and text, filter by project,
+switch between list and gallery, or pin frequently used documents. Select the title
+to rename it. **Properties** opens the existing item detail pane.
+
+**Link an item** on a task lets you find a task, note or recipe. **Link task** at the
+foot of a document works in reverse. Both ends show the same reference. Opening a
+linked task focuses its branch. Unlinking leaves the original items, parent hierarchy
+and blocking dependencies intact. Linking requires edit rights on both items.
+
+For a new recipe choose **Start recipe** or **Paste recipe**. Use **Rich editor** for
+free-form Markdown. **Start cooking** follows the method, checks off ingredients,
+and offers visual timers for recognised durations. Keep the cooking screen open
+to see timer completion. Cooking progress stays on the device. **Add to shopping list**
+creates an Inbox task with ingredients as children.
+
 
 Notes are a first-class item type (alongside tasks and projects):
 
@@ -169,10 +185,17 @@ Configured in **Settings → Gestures & mobile**:
 
 ## Filtering: basic & advanced
 
-Every list view has a **filter & sort bar**. The sort dropdown and the icon chips
-(Completed, Flagged, Hide deferred, Hide blocked, Hide on-hold) plus the expandable panel
-(tags, priority, project, date range) are the **basic** filters — quick, flat, AND-ed
-together.
+Use **Filter** for status, tags, priority, project and dates. **Sort** changes the
+order. **Display** controls row icons and grouping. **Clear filters** remains available
+when controls are hidden. Clearing a saved view changes that view after confirmation.
+
+In Today, Inbox, Flagged, All Tasks and saved views, **Outline** shows expandable
+descendants under matching tasks. Explicit filters still apply. Select **Nested** or
+**Flat** for next actions. Plan and Forecast retain their separate grouping choice.
+Use **Focus** to work inside a branch and add children there.
+
+Press **Ctrl/Cmd+K** outside the rich editor or choose **Search** to find items
+by title and body. The mobile menu and search are at the top.
 
 Open the filter panel and switch **Basic → Advanced** to build a **nested boolean
 expression** instead:
@@ -195,7 +218,7 @@ in for you to review and tweak before applying. Token usage is recorded server-s
 
 ## Customizing the UI (Features)
 
-Choose **Simple**, **Standard** or **Advanced** on first run.
+New workspaces start in **Standard**. Existing interface choices are retained.
 
 Fine-tune it any time in **Settings → Features & UI complexity**:
 

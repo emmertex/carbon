@@ -248,7 +248,7 @@ async function seed(n: number): Promise<number> {
 async function reset(): Promise<void> {
   const db = getDb();
   db.transaction(() => {
-    for (const tbl of ['items', 'ops', 'tags', 'item_tags', 'item_deps', 'plan', 'record_ops']) {
+    for (const tbl of ['items', 'ops', 'tags', 'item_tags', 'item_deps', 'item_links', 'plan', 'record_ops']) {
       db.run(`DELETE FROM ${tbl}`);
     }
   });

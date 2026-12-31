@@ -19,6 +19,7 @@ import {
   ingestRecordOps,
   observeTs,
   ensureDeviceId,
+  validItemLink,
 } from '@carbon/core';
 import {
   createSystemNotice,
@@ -268,6 +269,7 @@ export function tombstoneLink(db: Db, deviceId: string, linkId: string): void {
     }
   }
   db.run('DELETE FROM federation_link_roots WHERE link_id = ?', [linkId]);
+  db.run('DELETE FROM meta WHERE key = ?', ['federation_item_links:' + linkId]);
   setLinkStatus(db, linkId, 'revoked');
 }
 
@@ -1162,6 +1164,8 @@ function remapRecordOp(
   const data = { ...(rec.data as Record<string, unknown>) };
   const itemId = data.item_id as string | undefined;
   if (!itemId || !scope.has(itemId)) return null; // scope-reject
+  if (rec.entity === 'item_link' &&
+      (!validItemLink(rec) || !scope.has(rec.data.target_id))) return null;
 
   let userField: 'user_id' | 'author_id' | null = null;
   if (rec.entity === 'share' || rec.entity === 'assignee' || rec.entity === 'timelog') {
@@ -1568,17 +1572,11 @@ export function buildPullPayload(db: Db, grantedRoots: string[]): PullPayload {
     data: string;
   }>('SELECT id, entity, row_id, ts, device_id, data FROM record_ops ORDER BY rowid')) {
     if (r.entity === 'tag' || r.entity === 'item_tag') continue; // dropped per decision
-    if (
-      r.entity !== 'share' &&
-      r.entity !== 'assignee' &&
-      r.entity !== 'comment' &&
-      r.entity !== 'attachment'
-    ) {
-      continue;
-    }
+    if (!isFederatedRecord(r.entity)) continue;
     const data = JSON.parse(r.data) as Record<string, unknown>;
     const itemId = data.item_id as string | undefined;
-    if (!itemId || !subtree.has(itemId)) continue;
+    if (!itemId || !subtree.has(itemId) ||
+          (r.entity === 'item_link' && !subtree.has(String(data.target_id)))) continue;
     if (typeof data.user_id === 'string') referencedUsers.add(data.user_id);
     if (typeof data.author_id === 'string') referencedUsers.add(data.author_id);
     if (Array.isArray(data.mentions)) {
@@ -1604,13 +1602,14 @@ export function buildPullPayload(db: Db, grantedRoots: string[]): PullPayload {
   return { ops, records, users };
 }
 
-/** Whether a record entity is federated (share/assignee/comment/attachment). */
+/** Whether a record entity is federated (share/assignee/comment/attachment/item_link). */
 function isFederatedRecord(entity: string): boolean {
   return (
     entity === 'share' ||
     entity === 'assignee' ||
     entity === 'comment' ||
-    entity === 'attachment'
+    entity === 'attachment' ||
+    entity === 'item_link'
   );
 }
 
@@ -1758,7 +1757,8 @@ export function buildIncrementalPullPayload(
       if (!isFederatedRecord(r.entity) || excluded(r.device_id)) continue;
       const data = JSON.parse(r.data) as Record<string, unknown>;
       const itemId = data.item_id as string | undefined;
-      if (!itemId || !subtree.has(itemId)) continue;
+      if (!itemId || !subtree.has(itemId) ||
+          (r.entity === 'item_link' && !subtree.has(String(data.target_id)))) continue;
       if (typeof data.user_id === 'string') referenced.add(data.user_id);
       if (typeof data.author_id === 'string') referenced.add(data.author_id);
       if (Array.isArray(data.mentions)) {
@@ -2293,6 +2293,7 @@ export function federationRoutes(deps: FederationDeps): Hono<{ Variables: FedVar
     const body = (await c.req.json().catch(() => ({}))) as {
       push_ops?: Op[];
       push_records?: RecordOp[];
+      itemLinks?: boolean;
       since?: number;
       rsince?: number;
       need?: string[];
@@ -2335,7 +2336,10 @@ export function federationRoutes(deps: FederationDeps): Hono<{ Variables: FedVar
       deps.syncLimits,
     );
     // `truncated` ⇒ more rows remain past since/rsince; the caller re-requests from them.
-    return c.json({ ...payload, since, rsince, truncated });
+    // Older peers would pass unknown link records through to 1.x clients,
+    // whose strict sync validator would refuse the entire page.
+    if (body.itemLinks !== true) payload.records = payload.records.filter(r => r.entity !== 'item_link');
+    return c.json({ ...payload, since, rsince, truncated, itemLinks: true });
   });
 
   // --- link-authed blob serve (Phase 5): raw bytes for a federated attachment ---
@@ -2847,6 +2851,7 @@ export async function runInitialPull(
   for (let page = 0; page < INITIAL_PULL_MAX_PAGES; page++) {
     const res = await delivery.deliverToPeer(stash.callback_base_url!, '/api/federation/sync', {
       __link_secret: stash.link_secret,
+      itemLinks: true,
       since,
       rsince,
     });
@@ -2970,6 +2975,8 @@ export function applyRetraction(db: Db, link: FederationLink, itemIds: string[])
     db.run('DELETE FROM ops WHERE item_id = ?', [id]);
     // Dependency edges are keyed on the item at EITHER end — a retracted item can sit on the
     // predecessor OR successor side, so drop both (previously leaked as dangling edges).
+    db.run("DELETE FROM record_ops WHERE entity='item_link' AND json_extract(data,'$.target_id') = ?", [id]);
+    db.run('DELETE FROM item_links WHERE item_id = ? OR target_id = ?', [id, id]);
     db.run('DELETE FROM item_deps WHERE pred_id = ? OR succ_id = ?', [id, id]);
     db.run('DELETE FROM shares WHERE item_id = ?', [id]);
     db.run('DELETE FROM assignees WHERE item_id = ?', [id]);
@@ -3078,13 +3085,22 @@ async function runFederationExchangeRound(
     limits,
   );
 
+  // Handshake before pushing link records. When the peer upgrades, replay
+  // previously withheld edges via the existing bounded record cursor.
+  const capability = 'federation_item_links:' + link.id;
+  const state = db.get<{value: string}>('SELECT value FROM meta WHERE key = ?', [capability])?.value;
+  const records = state === 'ready' ? push.payload.records :
+    push.payload.records.filter(r => r.entity !== 'item_link');
+  const withheld = records.length !== push.payload.records.length || state === 'pending';
+
   // ----- POST push + our pull cursors to the peer; get its scoped pull response.
   let res: Response;
   try {
     res = await deliverToPeer(link.peer_base_url, '/api/federation/sync', {
       __link_secret: link.secret,
       push_ops: push.payload.ops,
-      push_records: push.payload.records,
+      push_records: records,
+      itemLinks: true,
       users: push.payload.users,
       // Pull backfill on a scope change = rescan the peer's log from 0 (paged by the
       // peer's caps; an older peer without paging still returns the full scope).
@@ -3099,9 +3115,10 @@ async function runFederationExchangeRound(
   }
   if (!res.ok) return false;
   const body = (await res.json().catch(() => null)) as
-    | (PullPayload & { since?: number; rsince?: number; truncated?: boolean })
+    | (PullPayload & { since?: number; rsince?: number; truncated?: boolean; itemLinks?: boolean })
     | null;
   if (!body) return false;
+  const replayLinks = body.itemLinks === true && withheld;
 
   // ----- ingest the peer's scoped content. Trust depends on link direction (above):
   //       grantee (inbound) trusts the owner; owner (outbound) write-gates the grantee.
@@ -3139,23 +3156,31 @@ async function runFederationExchangeRound(
   //       (its rowid sits below them and would never be `rowid > push_since` again). Peer-
   //       origin ops are instead kept out of the push by DEVICE exclusion (see the build
   //       above), so the cursor is stable AND the concurrent local edit is caught next round.
-  setCursor(db, link.id, {
-    pushSince: String(push.since),
-    pushRsince: String(push.rsince),
-    since: body.since != null ? String(body.since) : cur?.since ?? null,
-    rsince: body.rsince != null ? String(body.rsince) : cur?.rsince ?? null,
-    // While the peer is still paging its log to us (`truncated`), items arriving in a page
-    // are being delivered BY the paging itself, so fold them into the snapshot — else each
-    // page would look like a move-in and restart the rescan from 0 forever. On the final
-    // page keep the pre-ingest snapshot so a genuine move-in still triggers one backfill.
-    needJson: JSON.stringify([...(body.truncated ? subtreeIds(db, roots) : scope)]),
+  // Persist negotiation and cursor reset together, including across a restart.
+  db.transaction(() => {
+    const nextState = body.itemLinks === true ? 'ready' : withheld ? 'pending' : undefined;
+    if (state !== nextState) {
+      if (nextState) db.run('INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)', [capability,nextState]);
+      else db.run('DELETE FROM meta WHERE key=?', [capability]);
+    }
+    setCursor(db, link.id, {
+      pushSince: String(push.since),
+      pushRsince: replayLinks ? '0' : String(push.rsince),
+      since: body.since != null ? String(body.since) : cur?.since ?? null,
+      rsince: body.rsince != null ? String(body.rsince) : cur?.rsince ?? null,
+      // While the peer is still paging its log to us (`truncated`), items arriving in a page
+      // are being delivered BY the paging itself, so fold them into the snapshot — else each
+      // page would look like a move-in and restart the rescan from 0 forever. On the final
+      // page keep the pre-ingest snapshot so a genuine move-in still triggers one backfill.
+      needJson: JSON.stringify([...(body.truncated ? subtreeIds(db, roots) : scope)]),
+    });
   });
   // Continue only while a cursor actually moved (a non-advancing peer can't spin us).
   const pullMoved =
     body.since != null &&
     (String(body.since) !== String(cur?.since ?? '') || String(body.rsince) !== String(cur?.rsince ?? ''));
   const pushMoved = push.since !== pushSince || push.rsince !== pushRsince;
-  return (!!body.truncated && pullMoved) || (push.truncated && pushMoved);
+  return replayLinks || (!!body.truncated && pullMoved) || (push.truncated && pushMoved);
 }
 
 /**

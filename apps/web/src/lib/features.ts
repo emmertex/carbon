@@ -82,7 +82,7 @@ export const FEATURES: FeatureDef[] = [
     label: "Time tracking",
     hint: "Track time spent and review logged time.",
     category: "Power tools",
-    presets: { simple: false, standard: false, advanced: true },
+    presets: { simple: false, standard: true, advanced: true },
   },
   {
     id: "perspectives",

@@ -1,4 +1,4 @@
-import { reviewEntryId } from '@carbon/core';
+import { reviewEntryId, validItemLink } from '@carbon/core';
 /**
  * Shared authorization — the single source of truth for "who may do what to what"
  * across every server surface: REST, sync, built-in AI (agent-ops), Telegram, imports,
@@ -449,6 +449,12 @@ export function validateRecordOp(
       if (!itemId || !canWriteItem(db, cred, itemId)) return null;
       return { ...op, data };
 
+    case "item_link": {
+      if (!validItemLink(op) ||
+          !canWriteItem(db, cred, op.data.item_id) ||
+          !canWriteItem(db, cred, op.data.target_id)) return null;
+      return op;
+    }
     // --- item_dep: write access to BOTH endpoints (the edge touches two items).
     case "item_dep": {
       if (op.row_id !== `dep:${data.pred_id}:${data.succ_id}`) return null;

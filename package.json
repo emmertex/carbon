@@ -1,6 +1,6 @@
 {
   "name": "carbon",
-  "version": "1.3.6",
+  "version": "2.0.0",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "dev": "turbo run dev",
+    "trial": "node apps/web/standalone.mjs",
+    "preview:v2": "npm run build --workspace=@carbon/web && npm run preview --workspace=@carbon/web -- --host 127.0.0.1 --port 3043 --strictPort",
     "build": "turbo run build",
     "build:server": "turbo run build --filter=@carbon/server --filter=@carbon/web",
     "lint": "turbo run lint",

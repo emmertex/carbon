@@ -69,6 +69,7 @@ import { Attachments } from "./Attachments";
 import { Section } from "./Section";
 import { useFeature } from "@/hooks/useFeature";
 import { TagMark } from "./TagMark";
+import { ItemLinks } from "./ItemLinks";
 import { NoteEditor } from "./NoteEditor";
 import { RecipeView } from "./RecipeView";
 import { itemTagsResolved } from "@/lib/enrich";
@@ -396,7 +397,9 @@ export function TaskDetail({ id }: { id: string }) {
   // Must stay above the !data early return (React hooks rule); deleting the selected
   // item used to skip these and throw React #300.
   const gtdTools = useFeature("gtdTools");
-  const locationOn = useFeature("nearby");
+  const [moreProperties, setMoreProperties] = useState(false);
+  const advanced = useStore((s) => s.uiPrefs.complexity === "advanced");
+  const showProperties = advanced || moreProperties;
   const timeOn = useFeature("timeTracking");
   // "More…" reveal for defer-until when GTD tools are off (still fully accessible).
   const [showDefer, setShowDefer] = useState(false);
@@ -413,7 +416,11 @@ export function TaskDetail({ id }: { id: string }) {
   const note = data?.item.note ?? "";
 
   // Selecting a different item must never carry an open recipe editor across to it.
-  useEffect(() => setNoteEditing(false), [id]);
+  useEffect(() => {
+    setNoteEditing(false);
+    setMoreProperties(false);
+    setShowDefer(false);
+  }, [id]);
 
   useEffect(() => {
     if (!data?.item) return;
@@ -476,7 +483,7 @@ export function TaskDetail({ id }: { id: string }) {
   // True when the note is also open full-page behind this pane. It has its own live
   // editor there, and a second one over the same field would race its autosaves.
   const onOwnPage = (() => {
-    const raw = pathname.match(/^\/note\/(.+)$/)?.[1];
+    const raw = pathname.match(/^\/(?:note|notes|recipes)\/(.+)$/)?.[1];
     return !!raw && decodeURIComponent(raw) === id;
   })();
   const rosterById = new Map(roster.map((u) => [u.id, u]));
@@ -966,6 +973,7 @@ export function TaskDetail({ id }: { id: string }) {
           )}
         </div>
 
+        {!onOwnPage && (isNote || item.type === "task") && <ItemLinks key={id} id={id} />}
         {/* Task-scheduling sections (priority, order mode, scheduling/recurrence,
             dependencies) are hidden for notes — the fields stay in the DB and
             reappear on conversion back to a task. Sharing, Attachments, Comments,
@@ -1355,10 +1363,18 @@ export function TaskDetail({ id }: { id: string }) {
         </Section>
         )}
 
-        {/* Location — its own section; expanded by default only when the Location
-            alerts (Nearby) feature is on. Geolocation reminders don't apply to notes. */}
-        {!isNote && !isNotesProject && (
-          <Section title="Location" summary={locationSummary} defaultOpen={locationOn}>
+        {!isNote && !isNotesProject && !advanced && (
+          <button type="button" aria-expanded={moreProperties}
+            className="block text-left text-sm font-medium text-accent"
+            onClick={() => setMoreProperties(value => !value)}>
+            {moreProperties ? "Hide unused properties" : "+ Add property"}
+            {!moreProperties && <span className="mt-1 block text-xs text-text-muted">
+              {isProject ? "Location" : "Location, dependencies"}{roster.length > 0 ? ", sharing" : ""}
+            </span>}
+          </button>
+        )}
+        {!isNote && !isNotesProject && (showProperties || !!item.geo) && (
+          <Section title="Location" summary={locationSummary} defaultOpen={advanced || !!item.geo}>
             <GeoEditor
               value={item.geo}
               resetKey={id}
@@ -1370,7 +1386,7 @@ export function TaskDetail({ id }: { id: string }) {
         {/* Dependencies — explicit predecessor/successor links (Gantt-style).
             Expanded by default only when GTD Tools are enabled. Task-scheduling,
             so hidden on notes. */}
-        {!isProject && !isNote && (
+        {!isProject && !isNote && (showProperties || predecessors.length > 0 || successors.length > 0) && (
           <Section
             title="Dependencies"
             defaultOpen={gtdTools}
@@ -1431,7 +1447,7 @@ export function TaskDetail({ id }: { id: string }) {
         )}
 
         {/* Sharing */}
-        {roster.length > 0 && (
+        {roster.length > 0 && (showProperties || isNote || isNotesProject || assignees.length > 0 || effShares.length > 0) && (
           <Section title="Sharing" summary={sharingSummary}>
             <div>
               <Label>Assigned to</Label>
@@ -1525,7 +1541,7 @@ export function TaskDetail({ id }: { id: string }) {
             Record-time control also lives in the header, so it's always reachable.
             A notes container tracks nothing, so it's hidden there. */}
         {!isNotesProject && (
-        <Section title="Time tracking" summary={timeSummary} defaultOpen={timeOn}>
+        <Section title="Time tracking" summary={timeSummary} defaultOpen={timeOn && (advanced || trackingHere || totalTime > 0)}>
           <div>
             <Label>Estimate</Label>
             {isProject ? (

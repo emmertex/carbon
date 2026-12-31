@@ -13,7 +13,7 @@
  *
  * What is guaranteed exactly is the factor-1 identity, for every input. A ×2 then
  * ×0.5 round trip returns the original whenever both renderings were exact; where
- * a rendering has to round (`235 g` for 237 g, `Serves: 2` for 1.5) the discarded
+ * a rendering has to round (`235 g` for 237 g) the discarded
  * precision is gone and the trip back cannot invent it. Callers should therefore
  * always scale from the author's original text, never from their own output.
  */
@@ -791,9 +791,7 @@ export function parseServes(ingredients: string): { value: number; line: string 
 }
 
 function formatServes(value: number): string {
-  const rounded = Math.round(value);
-  // A recipe that scales down to "serves 0" is nonsense; show the fraction.
-  return rounded === 0 ? value.toFixed(1) : String(rounded);
+  return roundCount(value).text;
 }
 
 function rewriteServes(body: string, factor: number): string {
@@ -855,7 +853,14 @@ function rewriteSpans(
     if (overlaps(skip, start, end)) continue;
     if (amountValues(m[1]!) === null) continue;
     found = true;
-    const replacement = rewriteSpan(m[0], m[1]!, m[2]!, opts);
+    // Package and per-piece masses stay fixed. Preserve scaling of totals,
+    // including dual units such as 1 cup (250 mL).
+    const before = md.slice(Math.max(from, start - 64), start).split('\n').pop()!;
+    const after = md.slice(end, Math.min(to, end + 40));
+    const perPiece = /(?:^|[\d\s])[×x]\s*$/i.test(before) ||
+      /\b(?:tins?|cans?|packs?|packets?|bags?|jars?|bottles?|cartons?|boxes|box)\s*\(\s*$/i.test(before) ||
+      /^\s*(?:each\b|apiece\b|per\s+\w+)/i.test(after);
+    const replacement = rewriteSpan(m[0], m[1]!, m[2]!, perPiece ? { ...opts, factor: 1 } : opts);
     if (replacement === m[0]) continue;
     out += md.slice(last, start) + replacement;
     last = end;
@@ -887,7 +892,7 @@ const LIST_MARKER_RE = new RegExp(`^([${WS}]*(?:[*+-]|\\d+\\.)[${WS}]+)`);
 // `unparseable-amount` instead of being half-rewritten.
 const COUNT_TAIL_SRC = `(?![A-Za-z0-9/\\-–]|[${WS}]*[\\d/])`;
 const LINE_AMOUNT_RE = new RegExp(
-  `^(${AMOUNT_SRC})(?:[${WS}]*(${ANY_UNIT_SRC})|${COUNT_TAIL_SRC})`,
+  `^(${AMOUNT_SRC})(?:[${WS}]*(${ANY_UNIT_SRC})|(?=[×x][${WS}]*\\d)|${COUNT_TAIL_SRC})`,
   'i',
 );
 /** The template's `* .` placeholder, and any bullet the user has not filled in. */
@@ -978,4 +983,15 @@ export function scaleRecipe(md: string, opts: ScaleOptions): ScaleResult {
   // there is reported as unparseable and no `Serves:` in it is mistaken for the real one.
   const tail = rewriteProse(split.tail, opts);
   return { text: head + split.heading + body + tail, issues };
+}
+
+
+/** Split editable fields using exactly the same quantity grammar as scaling. */
+export function ingredientFields(text: string) {
+  const m = LINE_AMOUNT_RE.exec(text);
+  if (!m) return { amount: '', unit: '', text };
+  const rest = text.slice(m[0].length).trimStart();
+  const countUnit = !m[2] && /^(cloves?|tins?|cans?|slices?|sprigs?|bunches?|pieces?)\s+/i.exec(rest);
+  return { amount: m[1]!, unit: m[2] ?? (countUnit ? countUnit[1]! : ''),
+    text: countUnit ? rest.slice(countUnit[0].length) : rest };
 }

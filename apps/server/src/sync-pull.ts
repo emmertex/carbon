@@ -36,6 +36,7 @@ export function pullSyncPage(
   backfill: BackfillCursor | undefined,
   limits: { count: number; bytes: number; scan: number; deadline?: number },
   reviewSince?: number,
+  linkSince?: number,
 ) {
   const ops: Op[] = [];
   const recordOps: RecordOp[] = [];
@@ -87,7 +88,7 @@ export function pullSyncPage(
     table: "ops" | "record_ops",
     start: number,
     root?: string,
-    reviewOnly = false,
+    only?: "review_progress" | "item_link",
   ) => {
     let cursor = start;
     let done = false;
@@ -97,6 +98,7 @@ export function pullSyncPage(
       size: number;
       item_id: string | null;
       entity?: string;
+      target_id?: string;
       user_id?: string;
     };
     let batch: Meta[] = [];
@@ -111,9 +113,15 @@ export function pullSyncPage(
       if (at >= batch.length) {
         // Fetch metadata first so an oversized historical value is never buffered.
         const want = Math.min(SCAN_BATCH, limits.scan - scans);
+        const projection =
+          table === "ops"
+            ? "item_id"
+            : `entity, json_extract(data, '$.item_id') AS item_id, json_extract(data, '$.user_id') AS user_id,
+          CASE WHEN entity='item_link' THEN json_extract(data, '$.target_id') END AS target_id`;
         batch = db.all<Meta>(
-          `SELECT rowid AS seq, length(CAST(${column} AS BLOB)) AS size, ${table === "ops" ? "item_id" : "entity, json_extract(data, '$.item_id') AS item_id, json_extract(data, '$.user_id') AS user_id"} FROM ${table} WHERE rowid > ? ${reviewOnly ? "AND entity = 'review_progress'" : ""} ORDER BY rowid LIMIT ?`,
-          [cursor, want],
+          `SELECT rowid AS seq, length(CAST(${column} AS BLOB)) AS size, ${projection}
+          FROM ${table} WHERE rowid > ? ${only ? "AND entity = ?" : ""} ORDER BY rowid LIMIT ?`,
+          only ? [cursor, only, want] : [cursor, want],
         );
         at = 0;
         exhausted = batch.length < want;
@@ -131,8 +139,15 @@ export function pullSyncPage(
         "timelog",
         "review_progress",
       ].includes(meta.entity ?? "");
-      const allowed =
-        table === "ops"
+      // Old clients reject unknown entities, so links use an opt-in cursor.
+      // A late share can expose a link with either endpoint inside the root.
+      const link = meta.entity === "item_link";
+      const allowed = link
+        ? !!itemId &&
+          !!meta.target_id &&
+          visible(itemId) &&
+          visible(meta.target_id)
+        : table === "ops"
           ? !!itemId && visible(itemId)
           : open ||
             (personal
@@ -142,14 +157,17 @@ export function pullSyncPage(
               : meta.entity === "tag" ||
                 meta.user_id === userId ||
                 (itemId && visible(itemId)));
-      const supported =
-        meta.entity !== "review_progress" ||
-        reviewOnly ||
-        (root && reviewSince !== undefined);
+      const supported = link
+        ? only === "item_link" || (root && linkSince !== undefined)
+        : meta.entity !== "review_progress" ||
+          only === "review_progress" ||
+          (root && reviewSince !== undefined);
       if (
         !supported ||
         !allowed ||
-        (root && (!itemId || !rooted(itemId, root)))
+        (root &&
+          !(itemId && rooted(itemId, root)) &&
+          !(link && meta.target_id && rooted(meta.target_id, root)))
       ) {
         cursor = meta.seq;
         continue;
@@ -165,30 +183,28 @@ export function pullSyncPage(
         [meta.seq],
       )!;
       const data = JSON.parse(String(row[column]));
-      if (allowed && (!root || (itemId && rooted(itemId, root)))) {
-        const entry =
-          table === "ops"
-            ? {
-                id: String(row.id),
-                item_id: String(row.item_id),
-                ts: Number(row.ts),
-                device_id: String(row.device_id),
-                fields: data,
-              }
-            : {
-                id: String(row.id),
-                entity: String(row.entity),
-                row_id: String(row.row_id),
-                ts: Number(row.ts),
-                device_id: String(row.device_id),
-                data: legacyRecordData(String(row.entity), data),
-              };
-        const size = Buffer.byteLength(JSON.stringify(entry), "utf8") + 1;
-        if (bytes + size > limits.bytes) break;
-        bytes += size;
-        if (table === "ops") ops.push(entry as Op);
-        else recordOps.push(entry as RecordOp);
-      }
+      const entry =
+        table === "ops"
+          ? {
+              id: String(row.id),
+              item_id: String(row.item_id),
+              ts: Number(row.ts),
+              device_id: String(row.device_id),
+              fields: data,
+            }
+          : {
+              id: String(row.id),
+              entity: String(row.entity),
+              row_id: String(row.row_id),
+              ts: Number(row.ts),
+              device_id: String(row.device_id),
+              data: legacyRecordData(String(row.entity), data),
+            };
+      const size = Buffer.byteLength(JSON.stringify(entry), "utf8") + 1;
+      if (bytes + size > limits.bytes) break;
+      bytes += size;
+      if (table === "ops") ops.push(entry as Op);
+      else recordOps.push(entry as RecordOp);
       cursor = meta.seq;
     }
     if (!done) truncated = true;
@@ -199,7 +215,11 @@ export function pullSyncPage(
   const review =
     reviewSince === undefined
       ? undefined
-      : scan("record_ops", reviewSince, undefined, true);
+      : scan("record_ops", reviewSince, undefined, "review_progress");
+  const links =
+    linkSince === undefined
+      ? undefined
+      : scan("record_ops", linkSince, undefined, "item_link");
   const root = need[0];
   let nextBackfill: BackfillCursor | undefined;
   if (root) {
@@ -222,6 +242,7 @@ export function pullSyncPage(
     recordOps,
     cursor: normal.cursor,
     rcursor: records.cursor,
+    ...(links ? { linkCursor: links.cursor } : {}),
     ...(review ? { reviewCursor: review.cursor } : {}),
     truncated,
     backfill: nextBackfill,

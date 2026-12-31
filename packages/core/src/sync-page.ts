@@ -51,6 +51,10 @@ export function pendingSyncPage(
         `SELECT * FROM ${table} WHERE id = ?`,
         [row.id],
       )!;
+      // During a bulk restore, a reference can precede the second endpoint's
+      // create page. Leave this edge at the head of the next record batch
+      // until item creates drain, so the server can authorise both sides.
+      if (hasMore && table === "record_ops" && stored.entity === "item_link") break;
       const entry =
         table === "ops"
           ? ({

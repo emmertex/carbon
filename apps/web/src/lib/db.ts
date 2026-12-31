@@ -1,3 +1,4 @@
+import { trial, trialWasm } from './trial';
 import initSqlJs, {
   type Database as SqlJsDatabase,
   type Statement,
@@ -56,7 +57,7 @@ export function makeIdbSeam(): KvSeam {
   let dbp: Promise<IDBDatabase> | null = null;
   const openDb = (): Promise<IDBDatabase> =>
     (dbp ??= new Promise((resolve, reject) => {
-      const req = indexedDB.open("carbon_meta", 1);
+      const req = indexedDB.open(trial ? "carbon_trial_meta" : "carbon_meta", 1);
       req.onupgradeneeded = () => {
         const d = req.result;
         if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv");
@@ -522,6 +523,8 @@ function getSql() {
   return (sqlPromise ??=
     typeof indexedDB === "undefined"
       ? initSqlJs()
+      : trial
+      ? initSqlJs({ wasmBinary: Uint8Array.from(atob(trialWasm), c => c.charCodeAt(0)).buffer })
       : initSqlJs({ locateFile: (file) => `/${file}` }));
 }
 
@@ -1128,7 +1131,7 @@ export function resetDbForTest(): void {
   wipeEpoch = undefined;
   activeLock = null;
   operationTail = Promise.resolve();
-  persistWorkerBroken = typeof Worker === "undefined";
+  persistWorkerBroken = trial || typeof Worker === "undefined";
 }
 
 export function getDeviceId(): string {
@@ -1207,7 +1210,7 @@ let persistWorker: Worker | null = null;
 // deserialize): all later persists write directly for the rest of the session.
 // Under node (tests) there is no Worker global — go straight to the direct
 // main-thread write path instead of failing on first use.
-let persistWorkerBroken = typeof Worker === "undefined";
+let persistWorkerBroken = trial || typeof Worker === "undefined";
 let persistReqId = 0;
 const pendingWrites = new Map<
   number,

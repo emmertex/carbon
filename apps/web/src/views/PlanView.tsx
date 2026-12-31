@@ -8,7 +8,7 @@ import {
 import { useQuery } from '@/hooks/useQuery';
 import { useStore, getCurrentUserId } from '@/lib/store';
 import { PlanList, GroupingToggle, planEntry } from '@/components/PlanList';
-import { formatMinutes } from '@/lib/date';
+import { formatMinutes, toDateInput } from '@/lib/date';
 
 export function PlanView() {
   const startup = useStore((s) => s.currentUser?.plan_startup_min ?? PLAN_DEFAULT_STARTUP_MIN);
@@ -18,15 +18,15 @@ export function PlanView() {
 
   const data = useQuery((db) => {
     const uid = getCurrentUserId();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toDateInput(new Date().toISOString());
     const rows = listPlan(db, uid)
       .map((p) => ({ item: getItem(db, p.item_id), added: p.added_at }))
       .filter(
         (x): x is { item: Item; added: string } =>
           !!x.item && !x.item.deleted && x.item.status === 'active',
       );
-    const carried = rows.filter((x) => x.added.slice(0, 10) < today).map((x) => planEntry(db, x.item));
-    const todays = rows.filter((x) => x.added.slice(0, 10) >= today).map((x) => planEntry(db, x.item));
+    const carried = rows.filter((x) => toDateInput(x.added) < today).map((x) => planEntry(db, x.item));
+    const todays = rows.filter((x) => toDateInput(x.added) >= today).map((x) => planEntry(db, x.item));
     const all = rows.map((x) => x.item);
 
     return {

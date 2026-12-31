@@ -1,3 +1,4 @@
+import { trial } from './trial';
 import {
   enableReplicaFeed,
   exportForReplica,
@@ -22,7 +23,7 @@ import type { ReplicaRequest, ReplicaResponse } from "./replica.worker";
  */
 
 let worker: Worker | null = null;
-let broken = typeof Worker === "undefined";
+let broken = trial || typeof Worker === "undefined";
 let nextId = 0;
 const waiting = new Map<
   number,

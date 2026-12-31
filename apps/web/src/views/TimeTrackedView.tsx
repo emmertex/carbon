@@ -206,6 +206,14 @@ export function TimeTrackedView() {
     setAdding(false);
   }
 
+  function reportRange(period: 'today' | 'week' | 'previous' | 'month') {
+    const now = new Date();
+    const monday = -((now.getDay() + 6) % 7);
+    const start = { today: 0, week: monday, previous: monday - 7, month: 1 - now.getDate() }[period];
+    setFromStr(dateInputOffset(start));
+    setToStr(dateInputOffset(period === 'previous' ? monday - 1 : 0));
+  }
+
   function exportCsv() {
     const csv = toCsv(getDb(), blocks);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -225,11 +233,15 @@ export function TimeTrackedView() {
         </span>
       </div>
 
+      <div className="mb-3 flex flex-wrap gap-1.5 text-xs">
+        {([['today','Today'], ['week','This week'], ['previous','Last week'], ['month','This month']] as const).map(([key,label]) =>
+          <button key={key} type="button" className={btnCls} onClick={()=>reportRange(key)}>{label}</button>)}
+      </div>
       {/* Report controls */}
       <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-        <input type="date" value={fromStr} onChange={(e) => setFromStr(e.target.value)} className={inputCls} />
+        <input type="date" aria-label="Report from" value={fromStr} onChange={(e) => setFromStr(e.target.value)} className={inputCls} />
         <span className="text-text-faint">to</span>
-        <input type="date" value={toStr} onChange={(e) => setToStr(e.target.value)} className={inputCls} />
+        <input type="date" aria-label="Report to" value={toStr} onChange={(e) => setToStr(e.target.value)} className={inputCls} />
         <Select
           value={activeProject}
           onChange={(e) => setProjectFilter(e.target.value)}
@@ -285,6 +297,10 @@ export function TimeTrackedView() {
             </Chip>
           ))}
         </div>
+      )}
+
+      {blocks.some(({session}) => session.start_time < fromIso || (session.end_time ?? new Date().toISOString()) > toIso) && (
+        <p className="mb-3 text-xs text-text-muted">Totals and CSV include whole sessions that overlap this date range.</p>
       )}
 
       {adding && <AddBlock projects={projects} onAdd={addBlock} onCancel={() => setAdding(false)} />}

@@ -1,10 +1,8 @@
 import { useState } from "react";
 import {
-  ArrowUpDown,
   Check,
   Flag,
   BookmarkPlus,
-  SlidersHorizontal,
   Ban,
   CalendarClock,
   Pause,
@@ -13,11 +11,9 @@ import {
   ListTodo,
 } from "lucide-react";
 import {
-  SORT_LABELS,
   anyFilterActive,
   DEFAULT_FILTERS,
   type Filters,
-  type SortKey,
   type ViewPrefs,
 } from "@/lib/views";
 import { tagId, type Item, type Tag } from "@carbon/core";
@@ -28,7 +24,6 @@ import { useFeature } from "@/hooks/useFeature";
 import { AdvancedFilterBuilder } from "./AdvancedFilterBuilder";
 import { NlFilterBox } from "./NlFilterBox";
 import { SegmentedControl } from "./ui/SegmentedControl";
-import { Select } from "./ui/Select";
 import { chipCls } from "./ui/controls";
 import { describeExpr, type FilterExpr } from "@/lib/filter-expr";
 
@@ -43,9 +38,7 @@ function toggle<T>(arr: T[], v: T): T[] {
   return arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
 }
 
-/** The quick status/availability filters: icon-only on the toolbar row, and
- *  spelled out (icon + label) inside the Filters panel so the icons are
- *  learnable. One source of truth so the two presentations can't drift. */
+/** Status and availability choices. */
 const QUICK_FILTERS: {
   key:
     | "showCompleted"
@@ -80,7 +73,6 @@ export function ViewControls({
 }) {
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
-  const [open, setOpen] = useState(false);
   const showControls = useFeature("viewControls");
   const showPerspectives = useFeature("perspectives");
   const showAdvanced = useFeature("gtdTools");
@@ -98,64 +90,7 @@ export function ViewControls({
 
   return (
     <div className="mb-3 text-xs">
-      {/* Single control row: sort + icon-only quick filters + the Filters panel
-          + Save. The icons are spelled out inside the panel (Status group). */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-text-faint">Filters</span>
-        <Select
-          icon={<ArrowUpDown size={13} />}
-          value={prefs.sort}
-          onChange={(e) =>
-            onChange({ ...prefs, sort: e.target.value as SortKey })
-          }
-          className="gap-1 bg-transparent px-2 py-1 text-xs text-text-muted"
-          selectClassName="w-auto font-medium text-text"
-        >
-          {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-            <option key={k} value={k}>
-              {SORT_LABELS[k]}
-            </option>
-          ))}
-        </Select>
-
-        {!advanced &&
-          QUICK_FILTERS.map(({ key, label, Icon }) => (
-            <Chip
-              key={key}
-              active={f[key]}
-              onClick={() => setFilters({ [key]: !f[key] })}
-              aria-label={label}
-              title={label}
-              className="px-1.5"
-            >
-              <Icon size={14} />
-            </Chip>
-          ))}
-
-        {!advanced && (
-          <Chip
-            active={f.onHoldMode === "hide"}
-            onClick={() =>
-              setFilters({ onHoldMode: f.onHoldMode === "hide" ? "fade" : "hide" })
-            }
-            aria-label="Hide on-hold"
-            title="Hide on-hold tasks (default: faded)"
-            className="px-1.5"
-          >
-            <Pause size={14} />
-          </Chip>
-        )}
-
-        <Chip
-          active={open || advanced || anyFilterActive(f)}
-          onClick={() => setOpen((o) => !o)}
-          aria-label="Filters"
-          title="Filters"
-          className="px-1.5"
-        >
-          <SlidersHorizontal size={14} />
-        </Chip>
-
         {advanced && prefs.expr && (
           <span
             className="max-w-[40%] truncate text-text-muted"
@@ -198,9 +133,8 @@ export function ViewControls({
           ))}
       </div>
 
-      {open && (
         <div className="mt-2 space-y-3 rounded-lg border border-border bg-surface p-3">
-          {showAdvanced && (
+          {(showAdvanced || advanced) && (
             <div className="flex items-center gap-2 border-b border-border pb-2">
               <span className="text-text-faint">Mode</span>
               <SegmentedControl<"basic" | "advanced">
@@ -235,8 +169,6 @@ export function ViewControls({
             </div>
           ) : (
             <>
-          {/* The same quick filters as the toolbar row, spelled out so the
-              icon-only toolbar chips become learnable. */}
           <Group label="Status">
             {QUICK_FILTERS.map(({ key, label, Icon }) => (
               <Chip
@@ -351,7 +283,6 @@ export function ViewControls({
             </>
           )}
         </div>
-      )}
     </div>
   );
 }

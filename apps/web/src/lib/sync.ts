@@ -654,7 +654,11 @@ export async function syncNow(): Promise<boolean> {
     const unsynced = page.ops;
     // Older servers cannot ingest the new entity. Keep it pending until the
     // server advertises support; ordinary task sync continues unchanged.
-    const unsyncedRecords = page.recordOps.filter((op) => op.entity !== 'review_progress' || getMeta('review_progress_supported') === '1');
+    const linkMeta = getMeta("sync_link_cursor");
+    const linkSince = Number(linkMeta ?? 0);
+    const unsyncedRecords = page.recordOps.filter((op) =>
+      op.entity === 'item_link' ? linkMeta !== null :
+      op.entity !== 'review_progress' || getMeta('review_progress_supported') === '1');
     const backlog = page.hasMore;
     const since = Number(getMeta("last_sync_seq") ?? 0);
     const rsince = Number(getMeta("last_sync_rseq") ?? 0);
@@ -679,6 +683,7 @@ export async function syncNow(): Promise<boolean> {
       body: JSON.stringify({
         since,
         rsince,
+        linkSince,
         reviewSince: Number(getMeta("sync_review_cursor") ?? 0),
         syncEpoch: epoch ?? undefined,
         ops: unsynced,
@@ -733,6 +738,7 @@ export async function syncNow(): Promise<boolean> {
       cursor: number;
       recordOps: RecordOp[];
       rcursor: number;
+      linkCursor?: number;
       reviewCursor?: number;
       reviewProgressSupported?: boolean;
       users: User[];
@@ -777,6 +783,8 @@ export async function syncNow(): Promise<boolean> {
       return false;
     }
 
+    if (data.linkCursor !== undefined && (!Number.isSafeInteger(data.linkCursor) || data.linkCursor < linkSince))
+      throw new Error("Invalid link sync cursor");
     const reviewSince = Number(getMeta('sync_review_cursor') ?? 0);
     if (data.reviewCursor !== undefined && (!Number.isSafeInteger(data.reviewCursor) || data.reviewCursor < reviewSince)) throw new Error('Invalid review sync cursor');
     setMeta('review_progress_supported', data.reviewProgressSupported === true ? '1' : '0');
@@ -849,6 +857,7 @@ export async function syncNow(): Promise<boolean> {
     setMeta("sync_roster_cursor", String(data.rosterCursor ?? 0));
     setMeta("last_sync_seq", String(data.cursor));
     setMeta("last_sync_rseq", String(data.rcursor));
+    if (data.linkCursor !== undefined) setMeta("sync_link_cursor", String(data.linkCursor));
     if (data.reviewCursor !== undefined) setMeta("sync_review_cursor", String(data.reviewCursor));
 
     // The `need` we sent has now been served, so reset it — then queue any roots whose
@@ -886,8 +895,10 @@ export async function syncNow(): Promise<boolean> {
     // marks what it pushed synced, and a truncated page advances the cursor past
     // what it sent, so every round strictly drains — hence it doesn't consume the
     // backfill follow-up budget. Rejections take the error path below instead.
+    const linksReady = linkMeta === null && data.linkCursor !== undefined &&
+      page.recordOps.some(op => op.entity === "item_link");
     const drainMore =
-      !rejectedAny && (backlog || !!(data.truncated || data.rosterMore));
+      !rejectedAny && (linksReady || backlog || !!(data.truncated || data.rosterMore));
     const changed = freshOps.length > 0 || freshRecords.length > 0;
     drainChanged ||= changed;
     // A pull-only continuation needn't block on a whole-DB export: cursors and
@@ -951,6 +962,10 @@ export async function syncNow(): Promise<boolean> {
           if (!stale()) void syncNow();
         }, 200); // next bounded SQL page, never this rejected prefix
       return false;
+    }
+    if (data.linkCursor === undefined && db.get("SELECT 1 FROM record_ops WHERE entity='item_link' AND synced=0 LIMIT 1")) {
+      store.setSyncError("Item links are saved locally. Update your sync server to Carbon 2 to sync links.");
+      store.setSyncStatus("error");
     }
     // A2: server-side validation rejected some pushed entries. They were NOT ingested,
     // so our local copies remain unsynced and will be re-pushed — surface the count so

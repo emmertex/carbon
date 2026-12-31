@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
+  Search, FileText, ChefHat,
   Sun,
   Inbox as InboxIcon,
   Flag,
@@ -957,7 +958,10 @@ function PerspectivesSection() {
   );
 }
 
-export function Sidebar() {
+export function Sidebar({onSearch}: {onSearch: () => void}) {
+  const {pathname} = useLocation();
+  const [more, setMore] = useState(false);
+  const moreActive = ['/forecast','/nearby','/review','/all','/trash'].includes(pathname);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const setSidebarOpen = useStore((s) => s.setSidebarOpen);
 
@@ -970,6 +974,7 @@ export function Sidebar() {
   const showTags = useFeature('tags');
   const countScope = useStore((s) => s.uiPrefs.countScope);
   const me = getCurrentUserId();
+  useEffect(() => { if (moreActive) setMore(true); }, [moreActive, pathname]);
   const data = useReplicaQuery(
     'navCounts',
     {
@@ -994,6 +999,9 @@ export function Sidebar() {
         <span className="text-[15px] font-semibold tracking-tight">Carbon</span>
       </div>
 
+      <button onClick={onSearch} className="mx-3 mb-3 flex items-center gap-2 rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text-muted hover:text-text">
+        <Search size={16}/> Search <kbd className="ml-auto hidden rounded bg-surface-2 px-1.5 text-xs lg:block">Ctrl K</kbd>
+      </button>
       {/* Single scroll region: everything between the branding and the footer scrolls
           together, so the quick-access views stay reachable on short mobile viewports. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -1019,6 +1027,21 @@ export function Sidebar() {
           count={data?.flaggedCount}
           onClick={close}
         />
+        <NavItem
+          to="/plan"
+          icon={<Target size={17} />}
+          label="My Plan"
+          count={data?.planCount}
+          onClick={close}
+        />
+        {showTime && (
+          <NavItem to="/time" icon={<Clock size={17} />} label="Time tracked" onClick={close} />
+        )}
+        <button className={cn('flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium hover:bg-surface-2',moreActive?'text-accent':'text-text-muted')}
+          onClick={()=>setMore(!more)} aria-expanded={more}>
+          <ChevronRight size={17} className={more?'rotate-90':''}/> More views
+        </button>
+        {more && <>
         {showForecast && (
           <NavItem
             to="/forecast"
@@ -1037,13 +1060,6 @@ export function Sidebar() {
             onClick={close}
           />
         )}
-        <NavItem
-          to="/plan"
-          icon={<Target size={17} />}
-          label="Plan"
-          count={data?.planCount}
-          onClick={close}
-        />
         {showReview && (
           <NavItem
             to="/review"
@@ -1054,9 +1070,6 @@ export function Sidebar() {
           />
         )}
         <NavItem to="/all" icon={<Layers size={17} />} label="All Tasks" onClick={close} />
-        {showTime && (
-          <NavItem to="/time" icon={<Clock size={17} />} label="Time tracked" onClick={close} />
-        )}
         {/* Only while there's something to undelete — an always-on Trash item is
             clutter in a workspace that has never lost anything, and this way the
             nav entry is present exactly when someone comes looking for it. */}
@@ -1069,6 +1082,10 @@ export function Sidebar() {
             onClick={close}
           />
         )}
+        </>}
+        <div className="mx-2 mt-3 border-t border-border pt-4 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Library</div>
+        <NavItem to="/notes" icon={<FileText size={17}/>} label="Notes" onClick={close}/>
+        <NavItem to="/recipes" icon={<ChefHat size={17}/>} label="Recipes" onClick={close}/>
       </nav>
 
       {showPerspectives && <PerspectivesSection />}

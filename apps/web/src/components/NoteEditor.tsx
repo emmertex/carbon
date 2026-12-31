@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type ErrorInfo, type ReactNode, type Ref } from 'react';
 import { Maximize2, X } from 'lucide-react';
 import { Markdown } from './Markdown';
 import { cn } from '@/lib/cn';
@@ -91,6 +91,7 @@ export function NoteEditor({
   className,
   minHeightClassName,
   autoFocus,
+  editorRef,
 }: {
   /** Locally-held draft value (mirrors the parent's `note` state). */
   value: string;
@@ -102,6 +103,8 @@ export function NoteEditor({
   className?: string;
   minHeightClassName?: string;
   autoFocus?: boolean;
+  /** Let the document title hand off to the same inline editor on Enter. */
+  editorRef?: Ref<{ edit(): void }>;
 }) {
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -194,6 +197,10 @@ export function NoteEditor({
     const ae = document.activeElement;
     if (ae instanceof HTMLElement) ae.blur();
   }
+
+  useImperativeHandle(editorRef, () => ({
+    edit: () => { if (!editing && !expanded) openEditor(); },
+  }));
 
   function scheduleAutosave() {
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
@@ -367,6 +374,9 @@ export function NoteEditor({
         >
           Source
         </button>
+        {dirty && !remoteChanged && (
+          <span className="ml-auto text-xs text-text-muted" role="status">Saving…</span>
+        )}
       </div>
       {mode === 'source' ? (
         <textarea

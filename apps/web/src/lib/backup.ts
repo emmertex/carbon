@@ -1,4 +1,4 @@
-import { reviewEntryId } from '@carbon/core';
+import { reviewEntryId, migrate, verifyMigration } from '@carbon/core';
 import { exportDb, openSnapshot, getDb, persist, commitImport } from './db';
 import { getBlob, addImportedBlobs } from './blobs';
 import { identityKey } from './identity';
@@ -48,12 +48,17 @@ export interface ParsedBackup {
   dbBytes: Uint8Array;
   blobs: Record<string, ArrayBuffer>;
   users: BackupUser[];
+  schema: number;
+  itemCount: number;
+  timeCount: number;
+  identity: string;
 }
 
 /** Per backup-user choice: fold into an existing account user, drop their data,
  *  or (placeholder) keep them as a federated identity. */
 export type UserChoice =
   | { action: 'map'; targetId: string }
+  | { action: 'local' }
   | { action: 'drop' }
   | { action: 'federation'; address: string };
 
@@ -61,14 +66,21 @@ export type UserMapping = Record<string, UserChoice>;
 
 /** Parse + validate a backup and list the users it contains, WITHOUT applying it. */
 export async function inspectBackup(file: File): Promise<ParsedBackup> {
+  const identity = identityKey();
   const decoded = await decodeVerifiedBackup(JSON.parse(await file.text()));
   const dbBytes = decoded.db;
   const blobs = decoded.blobs;
   const snap = await openSnapshot(dbBytes);
   try {
-    if (getSchemaVersion(snap) !== LATEST_SCHEMA_VERSION) throw new Error('Unsupported database schema in backup.');
-    const integrity = snap.all<Record<string, string>>('PRAGMA integrity_check');
-    if (integrity.length !== 1 || Object.values(integrity[0]!)[0] !== 'ok') throw new Error('Corrupt backup database.');
+    const schema = getSchemaVersion(snap);
+    if (!Number.isSafeInteger(schema) || schema < 1 || schema > LATEST_SCHEMA_VERSION)
+      throw new Error('Unsupported database schema in backup.');
+    // Run migrations on a throwaway database. Never modify the file or live
+    // workspace when previewing a backup, even if a migration fails.
+    migrate(snap);
+    if (!verifyMigration(snap, LATEST_SCHEMA_VERSION).ok) throw new Error('Corrupt backup database.');
+    const itemCount = snap.get<{n:number}>('SELECT COUNT(*) AS n FROM items WHERE deleted=0')!.n;
+    const timeCount = snap.get<{n:number}>('SELECT COUNT(*) AS n FROM time_logs WHERE deleted=0')!.n;
     // Include trash: restored deleted items must retain their files too.
     for (const hash of blobReferenceInventory(snap).byHash.keys()) {
       if (!blobs[hash]) throw new Error(`Backup incomplete: missing blob ${hash}`);
@@ -76,7 +88,8 @@ export async function inspectBackup(file: File): Promise<ParsedBackup> {
     const users = snap.all<BackupUser>(
       'SELECT id, username, display_name FROM users WHERE deleted = 0 ORDER BY username',
     );
-    return { dbBytes, blobs, users };
+    if (identity !== identityKey()) throw new Error('Import cancelled: workspace changed.');
+    return { dbBytes, blobs, users, schema, itemCount, timeCount, identity };
   } finally { snap.close(); }
 }
 
@@ -108,8 +121,11 @@ function droppedItems(snap: ReturnType<typeof getDb>, droppedUserIds: Set<string
  */
 export async function applyImport(parsed: ParsedBackup, mapping: UserMapping): Promise<void> {
   const identity = identityKey();
+  if (parsed.identity !== identity) throw new Error('Import cancelled: workspace changed.');
+  const offline = identity === 'local|local';
   const snap = await openSnapshot(parsed.dbBytes);
   try {
+  migrate(snap);
 
   const droppedUserIds = new Set(
     Object.entries(mapping)
@@ -122,7 +138,7 @@ export async function applyImport(parsed: ParsedBackup, mapping: UserMapping): P
   // Unmapped ids (e.g. null owner, or a federated identity kept as-is) pass through.
   function resolve(oldId: string | null | undefined): string | null | undefined {
     if (oldId == null) return oldId;
-    const choice = mapping[oldId];
+    const choice = Object.hasOwn(mapping,oldId) ? mapping[oldId] : undefined;
     if (!choice) return oldId;
     if (choice.action === 'map') return choice.targetId;
     if (choice.action === 'drop') return null;
@@ -136,7 +152,10 @@ export async function applyImport(parsed: ParsedBackup, mapping: UserMapping): P
   )) {
     if (dropItems.has(r.item_id)) continue;
     const fields = JSON.parse(r.fields) as Record<string, unknown>;
-    if ('owner_id' in fields) fields.owner_id = resolve(fields.owner_id as string | null);
+    if ('owner_id' in fields) {
+      const owner = fields.owner_id as string | null;
+      fields.owner_id = offline && owner && mapping[owner]?.action === 'local' ? null : resolve(owner);
+    }
     ops.push({ id: r.id, item_id: r.item_id, ts: Number(r.ts), device_id: r.device_id, fields });
   }
 
@@ -153,6 +172,13 @@ export async function applyImport(parsed: ParsedBackup, mapping: UserMapping): P
     if (r.entity === 'user') continue; // identities come from the current account
     const data = JSON.parse(r.data) as Record<string, unknown>;
     if (typeof data.item_id === 'string' && dropItems.has(data.item_id)) continue;
+
+    if (r.entity === 'item_dep' && (dropItems.has(String(data.pred_id)) || dropItems.has(String(data.succ_id)))) continue;
+    if (r.entity === 'item_link' && typeof data.target_id === 'string' && dropItems.has(data.target_id)) continue;
+    // Local reports and plans use NULL as the device owner. Do not erase
+    // authorship on other records or manufacture a server account.
+    if (offline && (r.entity === 'timelog' || r.entity === 'plan') &&
+        typeof data.user_id === 'string' && mapping[data.user_id]?.action === 'local') data.user_id = null;
 
     // Remap the entity's primary user reference; drop the record if that user was dropped.
     let skip = false;
@@ -218,7 +244,7 @@ export async function applyImport(parsed: ParsedBackup, mapping: UserMapping): P
 
   // Bring attachment blobs along, queued for upload (skip dropped ones' files lazily).
   if (identityKey() !== identity) throw new Error('Import cancelled: workspace changed.');
-  await addImportedBlobs(parsed.blobs);
+  if (Object.keys(parsed.blobs).length) await addImportedBlobs(parsed.blobs);
   await commitImport(apply, identity);
   } finally { snap.close(); }
 }

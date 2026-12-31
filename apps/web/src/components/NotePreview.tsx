@@ -45,7 +45,7 @@ export function NoteThumbnail({
   size,
   className,
 }: {
-  item: Item;
+  item: Pick<Item, 'thumb'>;
   /** Square edge length in px. */
   size: number;
   className?: string;

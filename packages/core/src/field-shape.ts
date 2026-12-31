@@ -1,3 +1,4 @@
+import { validItemLink } from "./item-links";
 // Per-entry field-shape contract for sync pushes (A4).
 //
 // A sync push is validated in three layers (see apps/server/src/sync-guard.ts + sync-validate.ts):
@@ -238,6 +239,7 @@ function recordContentShapeError(op: RecordOp): string | null {
 /** Current-version record rows are complete; validate every value an upsert binds. */
 export function recordOpShapeError(op: RecordOp): string | null {
   const basic = recordContentShapeError(op);
+  if (!basic && op.entity === "item_link" && !validItemLink(op)) return "Invalid item link";
   if (basic) return basic;
   if (
     typeof op.device_id !== "string" ||
@@ -341,6 +343,7 @@ export function recordOpShapeError(op: RecordOp): string | null {
       updated_at: "date",
       deleted: "boolean",
     },
+    item_link: { item_id: "id", target_id: "id", deleted: "boolean" },
     item_dep: {
       pred_id: "id",
       succ_id: "id",

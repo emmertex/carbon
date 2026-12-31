@@ -273,6 +273,7 @@ export type SwipeLeftAction = 'flag' | 'delete' | 'plan' | 'details';
 export type EdgeGestureAction = 'projectRoot' | 'today' | 'inbox' | 'plan';
 export type CountScope = 'all' | 'direct';
 export type PlanGrouping = 'nested' | 'flat';
+export type ListGrouping = PlanGrouping | 'outline';
 
 /** Which per-row icons/affordances the task rows render. A global view preference
  *  toggled from the View row; Flag and Plan are independent here (no auto-swap). */
@@ -293,6 +294,8 @@ export interface UiPrefs {
   /** Plan view: nest a planned parent's available actions beneath it, or surface
    *  those actions flat (no parent header). */
   planGrouping: PlanGrouping;
+  /** Task lists support the recursive outline as well as GTD action modes. */
+  listGrouping: ListGrouping;
   /** Per-row iconography visibility (the View row toggles). */
   rowIcons: RowIcons;
   /** UI complexity: which optional feature surfaces show. A preset, or 'custom' to
@@ -313,7 +316,7 @@ export interface UiPrefs {
 const UI_KEY = () => settingsKey('carbon.ui');
 
 export const DEFAULT_ROW_ICONS: RowIcons = {
-  focus: false,
+  focus: true,
   shared: true,
   assigned: true,
   tags: true,
@@ -328,6 +331,7 @@ const DEFAULT_UI: UiPrefs = {
   edgeGestureAction: 'projectRoot',
   countScope: 'all',
   planGrouping: 'nested',
+  listGrouping: 'outline',
   rowIcons: { ...DEFAULT_ROW_ICONS },
   complexity: DEFAULT_COMPLEXITY,
   complexityChosen: false,
@@ -350,6 +354,9 @@ export function getUiPrefs(): UiPrefs {
       ...DEFAULT_UI,
       ...parsed,
       firstTapDetails,
+      // A v1 Flat selection was explicit. The old default Nested becomes the
+      // expandable outline in task lists only. Retain independent v2 choices.
+      listGrouping: parsed.listGrouping ?? (parsed.planGrouping === 'flat' ? 'flat' : 'outline'),
       rowIcons: { ...DEFAULT_ROW_ICONS, ...parsed.rowIcons },
       features: { ...DEFAULT_FEATURE_PREFS, ...parsed.features },
     };

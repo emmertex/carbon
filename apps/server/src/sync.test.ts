@@ -389,3 +389,41 @@ test('legacy sync edits coexist with review progress and upgrading recovers prog
   assert.equal(upgraded.recordOps.filter((op: RecordOp) => op.entity === 'review_progress').length, 1);
   assert.ok(upgraded.reviewCursor > 0);
 });
+
+test("item links opt in without disrupting 1.x sync and merge both directions", async () => {
+  const { linkedItems, itemLinkId } = await import("@carbon/core");
+  const { db, deviceId, vapidPublicKey } = makeTestDb();
+  const a = createItem(db, deviceId, { title: "Dinner" });
+  const b = createItem(db, deviceId, { type: "note", title: "Menu" });
+  const [first, last] = [a.id,b.id].sort() as [string,string];
+  const app = await realSyncApp(db, deviceId, vapidPublicKey);
+  async function request(body: object) {
+    const response = await appFetch(app, "/api/sync", {
+      method: "POST", headers: SYNC_HEADERS, body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200);
+    return await response.json() as {
+      cursor: number; rcursor: number; syncEpoch:number;
+      linkCursor?:number; recordOps:RecordOp[]; acknowledged:{recordOps:string[]};
+    };
+  }
+  const bind = await request({ linkSince:0 });
+  assert.equal(bind.linkCursor,0);
+  const op = {
+    id:"link-op",entity:"item_link",row_id:itemLinkId(first,last),
+    device_id:"device",ts:Date.now(),
+    data:{item_id:first,target_id:last,deleted:false},
+  };
+  const pushed = await request({ syncEpoch:bind.syncEpoch, linkSince:0, recordOps:[op] });
+  assert.deepEqual(pushed.acknowledged.recordOps,[op.id]);
+  assert.equal(linkedItems(db,a.id)[0]?.id,b.id);
+  const legacy = await request({reviewSince:0});
+  assert.equal(legacy.linkCursor,undefined);
+  assert.ok(!legacy.recordOps.some(r=>r.entity==="item_link"));
+  const upgraded = await request({since:legacy.cursor,rsince:legacy.rcursor,linkSince:0});
+  assert.equal(upgraded.recordOps.filter(r=>r.entity==="item_link").length,1);
+  const removed = await request({syncEpoch:bind.syncEpoch,linkSince:upgraded.linkCursor,
+    recordOps:[{...op,id:"unlink-op",ts:op.ts+1,data:{...op.data,deleted:true}}]});
+  assert.deepEqual(removed.acknowledged.recordOps,["unlink-op"]);
+  assert.deepEqual(linkedItems(db,b.id),[]);
+});

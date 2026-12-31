@@ -838,3 +838,32 @@ describe('federation Phase 3 — FED-5 maxTs only from scope-passing ops', () =>
     assert.ok(readClock(acme.db) >= BIG, 'an accepted in-scope op advances the causal clock unclamped');
   });
 });
+
+test('links await federation support, replay on upgrade and never cross grant boundaries', async () => {
+  const { linkedItems, setItemLink } = await import('@carbon/core');
+  const { world, acme, globex, alice, roadmap, child } = await handshake('write');
+  const link = links(acme, globex).acme;
+  const note = createItem(acme.db, acme.deviceId, {
+    type: 'note', parentId: roadmap, title: 'Spec', ownerId: alice.id,
+  });
+  const privateNote = createItem(acme.db, acme.deviceId, {
+    type: 'note', title: 'Private', ownerId: alice.id,
+  });
+  setItemLink(acme.db,acme.deviceId,child,note.id);
+  setItemLink(acme.db,acme.deviceId,child,privateNote.id);
+  const legacy: DeliverToPeer = async (base,path,body) => {
+    const response = await world.deliverToPeer(base,path,body);
+    const payload = await response.json() as {itemLinks?: boolean};
+    delete payload.itemLinks;
+    return Response.json(payload);
+  };
+  await runFederationExchange(acme.db,link,legacy,'acme');
+  assert.deepEqual(linkedItems(globex.db,child),[]);
+  await runFederationExchange(acme.db,link,world.deliverToPeer,'acme');
+  await runFederationExchange(acme.db,link,world.deliverToPeer,'acme');
+  assert.deepEqual(linkedItems(globex.db,child).map(i => i.id),[note.id]);
+  assert.equal(globex.db.get("SELECT COUNT(*) AS n FROM item_links")?.n,1);
+  setItemLink(globex.db,globex.deviceId,note.id,child,true);
+  await exchangeBothWays(acme,globex,world.deliverToPeer);
+  assert.deepEqual(linkedItems(acme.db,child).map(i => i.id),[privateNote.id]);
+});

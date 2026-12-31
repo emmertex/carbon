@@ -14,6 +14,7 @@ function userLabel(u: { display_name: string | null; username: string }): string
 }
 
 function choiceValue(c: UserChoice): string {
+  if (c.action === 'local') return 'local';
   if (c.action === 'map') return `map:${c.targetId}`;
   if (c.action === 'drop') return 'drop';
   return 'federation';
@@ -34,21 +35,27 @@ export function ImportModal({
   onCancel: () => void;
   onConfirm: (mapping: UserMapping) => void;
 }) {
+  const offline = parsed.identity === 'local|local';
   const available: User[] = listUsers(getDb());
 
   // Default each backup user to the same-username account user if one exists,
   // else the first available user (usually the signed-in admin).
   const [mapping, setMapping] = useState<UserMapping>(() => {
-    const init: UserMapping = {};
+    const init: UserMapping = Object.create(null);
     for (const u of parsed.users) {
       const match = available.find((a) => a.username === u.username) ?? available[0];
-      init[u.id] = match ? { action: 'map', targetId: match.id } : { action: 'drop' };
+      init[u.id] = offline
+        ? { action: 'local' }
+        : match
+          ? { action: 'map', targetId: match.id }
+          : { action: 'drop' };
     }
     return init;
   });
 
   function setChoice(oldId: string, value: string) {
     setMapping((m) => {
+      if (value === 'local') return { ...m, [oldId]: { action: 'local' } };
       if (value === 'drop') return { ...m, [oldId]: { action: 'drop' } };
       if (value === 'federation') return { ...m, [oldId]: { action: 'federation', address: '' } };
       return { ...m, [oldId]: { action: 'map', targetId: value.slice('map:'.length) } };
@@ -68,9 +75,15 @@ export function ImportModal({
         Import backup
       </h2>
       <p className="mb-5 text-sm text-text-muted">
-        Map each person in this backup to someone in this workspace. Their tasks, comments
-        and assignments are re-owned accordingly. Choose <em>Drop</em> to leave a person's
-        data out.
+        {parsed.itemCount} items · {parsed.timeCount} time records ·{' '}
+        {Object.keys(parsed.blobs).length} files · schema {parsed.schema}
+      </p>
+      <p className="mb-4 text-sm">
+        Import merges changes into this workspace.{' '}
+        {offline
+          ? 'Local imports combine the selected people’s tasks, plans and time records on this device.'
+          : 'Imported changes will sync. Check the account mapping before importing.'}
+        {parsed.users.length > 0 && ' Dropping a person excludes their items and descendants.'}
       </p>
 
       <div className="space-y-3">
@@ -89,6 +102,7 @@ export function ImportModal({
                   value={choiceValue(choice)}
                   onChange={(e) => setChoice(u.id, e.target.value)}
                 >
+                  {offline && <option value="local">This device</option>}
                   <optgroup label="Map to">
                     {available.map((a) => (
                       <option key={a.id} value={`map:${a.id}`}>
@@ -118,7 +132,16 @@ export function ImportModal({
           Cancel
         </button>
         <button
-          onClick={() => onConfirm(mapping)}
+          onClick={() => {
+            if (
+              Object.values(mapping).some((m) => m.action === 'drop') &&
+              !window.confirm(
+                'Exclude all items owned by dropped people, including their subtasks?',
+              )
+            )
+              return;
+            onConfirm(mapping);
+          }}
           disabled={busy}
           className={btnPrimary}
         >

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { listTags, getProjects } from '@carbon/core';
 import { useQuery } from '@/hooks/useQuery';
@@ -9,7 +9,7 @@ import { createFromQuickAdd } from '@/lib/quickadd';
 import { QuickAdd } from '@/components/QuickAdd';
 import { ViewRow } from '@/components/ViewRow';
 import { VirtualTaskList } from '@/components/VirtualTaskList';
-import { FiltersToggle } from '@/components/FiltersToggle';
+import { ViewToolbar } from '@/components/FiltersToggle';
 import { ViewControls } from '@/components/ViewControls';
 import {
   getPrefs,
@@ -45,16 +45,10 @@ export function ListView({
   const effectiveBase: Base = saved?.base ?? base;
   const heading = saved?.name ?? title;
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersId = useId();
-  const [prefs, setPrefs] = useState<ViewPrefs>(
-    () => saved?.prefs ?? getPrefs(base),
-  );
+  const [prefs, setPrefs] = useState<ViewPrefs>(() => saved?.prefs ?? getPrefs(base));
   useEffect(() => {
     setPrefs(
-      perspectiveId
-        ? (getPerspective(perspectiveId)?.prefs ?? getPrefs(base))
-        : getPrefs(base),
+      perspectiveId ? (getPerspective(perspectiveId)?.prefs ?? getPrefs(base)) : getPrefs(base),
     );
     // settingsRevision: re-read after inbound perspective/view-prefs sync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,19 +92,37 @@ export function ListView({
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6">
-      <div className="mb-3 flex items-start justify-between gap-2">
-        <h1
-          className="text-2xl font-bold tracking-tight"
-          data-testid="active-view"
-        >
+      <div className="mb-3">
+        <h1 className="text-2xl font-bold tracking-tight" data-testid="active-view">
           {heading}
         </h1>
-        <FiltersToggle
-          open={filtersOpen}
-          onToggle={() => setFiltersOpen((open) => !open)}
-          controlsId={filtersId}
-        />
+        {effectiveBase === 'today' && !perspectiveId && (
+          <span className="mt-1 block text-sm font-normal tracking-normal text-text-muted">
+            {new Date().toLocaleDateString(undefined, {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+            })}
+          </span>
+        )}
       </div>
+
+      <ViewToolbar
+        prefs={prefs}
+        onChange={updatePrefs}
+        saved={!!perspectiveId}
+        filters={
+          <ViewControls
+            prefs={prefs}
+            onChange={updatePrefs}
+            onSavePerspective={perspectiveId ? undefined : savePerspective}
+            tags={tags}
+            projects={projects}
+          />
+        }
+      >
+        <ViewRow grouping className="mb-3" />
+      </ViewToolbar>
 
       {quickAdd && (
         <div className="mb-3">
@@ -118,24 +130,17 @@ export function ListView({
         </div>
       )}
 
-      <div id={filtersId} hidden={!filtersOpen}>
-        <ViewControls
-          prefs={prefs}
-          onChange={updatePrefs}
-          onSavePerspective={perspectiveId ? undefined : savePerspective}
-          tags={tags}
-          projects={projects}
-        />
-
-        <ViewRow grouping className="mb-3" />
-      </div>
-
       {count === 0 ? (
         <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-text-muted">
           {emptyText}
         </div>
       ) : (
-        <VirtualTaskList items={rows!} reorderable={prefs.sort === 'manual'} />
+        <VirtualTaskList
+          base={effectiveBase}
+          prefs={prefs}
+          items={rows!}
+          reorderable={prefs.sort === 'manual'}
+        />
       )}
     </div>
   );

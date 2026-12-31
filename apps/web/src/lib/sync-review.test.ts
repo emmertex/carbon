@@ -159,7 +159,7 @@ test("actual sync negotiates before push and never acknowledges a missing ack re
   }
 });
 
-test("older servers leave review entries pending until support is advertised", async () => {
+test("older servers leave review entries and links pending until support is advertised", async () => {
   values.set(
     "carbon.server",
     JSON.stringify({
@@ -192,6 +192,16 @@ test("older servers leave review entries pending until support is advertised", a
     "check:tasksRelevant",
     { checked: true },
   );
+  const task = core.createItem(db.getDb(), "device", {
+    title: "Dinner",
+    ownerId: user.id,
+  });
+  const note = core.createItem(db.getDb(), "device", {
+    title: "Menu",
+    type: "note",
+    ownerId: user.id,
+  });
+  core.setItemLink(db.getDb(), "device", task.id, note.id);
   let supported = false;
   const sent: Array<{ recordOps: import("@carbon/core").RecordOp[] }> = [];
   globalThis.fetch = (async (
@@ -210,7 +220,7 @@ test("older servers leave review entries pending until support is advertised", a
         rcursor: 0,
         syncEpoch: 1,
         ...(supported
-          ? { reviewProgressSupported: true, reviewCursor: 0 }
+          ? { reviewProgressSupported: true, reviewCursor: 0, linkCursor: 3 }
           : {}),
         acknowledged: {
           ops: body.ops.map((op: { id: string }) => op.id),
@@ -234,9 +244,31 @@ test("older servers leave review entries pending until support is advertised", a
         .getUnsyncedRecordOps(db.getDb())
         .some((op) => op.entity === "review_progress"),
     );
+    assert.ok(
+      !sent.some((body) =>
+        body.recordOps.some((op) => op.entity === "item_link"),
+      ),
+    );
+    assert.ok(
+      core
+        .getUnsyncedRecordOps(db.getDb())
+        .some((op) => op.entity === "item_link"),
+    );
+    assert.equal(core.linkedItems(db.getDb(), task.id)[0]?.id, note.id);
     supported = true;
     await sync.syncNow();
     await sync.syncNow();
+    assert.equal(db.getMeta("sync_link_cursor"), "3");
+    assert.ok(
+      sent.some((body) =>
+        body.recordOps.some((op) => op.entity === "item_link"),
+      ),
+    );
+    assert.ok(
+      !core
+        .getUnsyncedRecordOps(db.getDb())
+        .some((op) => op.entity === "item_link"),
+    );
     assert.ok(
       sent.some((body) =>
         body.recordOps.some((op) => op.entity === "review_progress"),

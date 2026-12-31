@@ -588,7 +588,7 @@ describe('Serves rewriting', () => {
   test('scales to the target count', () => {
     assert.equal(serves('Serves: 4', 2), 'Serves: 8');
     assert.equal(serves('Serves: 4', 0.5), 'Serves: 2');
-    assert.equal(serves('Serves: 3', 0.5), 'Serves: 2');
+    assert.equal(serves('Serves: 3', 0.5), 'Serves: 1.5');
   });
 
   test('keeps one decimal rather than rounding to zero', () => {
@@ -1238,4 +1238,13 @@ describe('the factor must be a positive finite number', () => {
       assert.deepEqual(p.issues, [{ line: '', reason: 'invalid-factor' }]);
     });
   }
+});
+
+test('package counts scale independently of individual sizes', () => {
+  for (const suffix of ['× 400 g tins tomatoes', 'x 400 g tins tomatoes', 'eggs (60 g each)', 'bags (500 g) pasta']) {
+    assert.equal(ing('* 2 ' + suffix, 2), '* 4 ' + suffix);
+    assert.equal(ing('* 2 ' + suffix, 0.5), '* 1 ' + suffix);
+  }
+  assert.equal(ing('* 2x400g cans', 2), '* 4x400g cans');
+  assert.equal(ing('* 1 tin (400 g) tomatoes, 2 g salt', 2), '* 2 tin (400 g) tomatoes, 4 g salt');
 });

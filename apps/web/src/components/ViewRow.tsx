@@ -55,7 +55,7 @@ export function ViewRow({
     <div className={cn('flex flex-wrap items-center gap-1.5 text-xs', className)}>
       {grouping && (
         <>
-          <GroupingToggle />
+          <GroupingToggle outline />
           <span className="mx-1 h-4 w-px bg-border" />
         </>
       )}

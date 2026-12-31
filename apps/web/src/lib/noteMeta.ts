@@ -12,6 +12,8 @@ import type { NoteMode, UnitMode } from './recipe';
 // written down.
 
 export interface NoteMeta {
+  /** Pin within the Notes or Recipes library, independent of GTD flags. */
+  pinned?: boolean;
   /** Editor mode for this note; absent = 'notes'. */
   noteMode?: NoteMode;
   /** Sticky scaling controls, so reopening a recipe restores what you last used. */

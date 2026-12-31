@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { trial } from '@/lib/trial';
+import { useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { getServerConfig, saveServerConfig, type ServerConfig } from '@/lib/config';
 import { useStore } from '@/lib/store';
@@ -80,31 +82,129 @@ export function SettingsView() {
     { id: 'recipes', group: 'general', show: () => true, render: () => <RecipesSection /> },
     { id: 'planning', group: 'tasks', show: (c) => c.signedIn, render: () => <PlanningSettings /> },
     { id: 'profile', group: 'account', show: (c) => c.signedIn, render: () => <Profile /> },
-    { id: 'sync', group: 'account', show: () => true, render: () => <SyncSection cfg={cfg} update={update} /> },
-    { id: 'security', group: 'account', show: (c) => c.signedIn && c.hasServer, render: () => <SecuritySection /> },
-    { id: 'subscription', group: 'account', show: (c) => c.isAdmin && c.hasServer, render: () => <Subscription /> },
-    { id: 'federation', group: 'federation', show: (c) => c.signedIn && c.hasServer, render: () => <FederationSection /> },
+    {
+      id: 'sync',
+      group: 'account',
+      show: () => !trial,
+      render: () => <SyncSection cfg={cfg} update={update} />,
+    },
+    {
+      id: 'security',
+      group: 'account',
+      show: (c) => c.signedIn && c.hasServer,
+      render: () => <SecuritySection />,
+    },
+    {
+      id: 'subscription',
+      group: 'account',
+      show: (c) => c.isAdmin && c.hasServer,
+      render: () => <Subscription />,
+    },
+    {
+      id: 'federation',
+      group: 'federation',
+      show: (c) => c.signedIn && c.hasServer,
+      render: () => <FederationSection />,
+    },
     { id: 'data', group: 'account', show: () => true, render: () => <DataBackup /> },
     { id: 'reminders', group: 'notifications', show: () => true, render: () => <Reminders /> },
-    { id: 'this-device', group: 'notifications', show: (c) => c.signedIn && c.hasServer, render: () => <ThisDevice /> },
-    { id: 'ha-person', group: 'notifications', show: (c) => c.signedIn && c.hasServer, render: () => <HaPerson /> },
-    { id: 'integration-docs', group: 'integrations', show: () => true, render: () => <IntegrationsDocs /> },
+    {
+      id: 'this-device',
+      group: 'notifications',
+      show: (c) => c.signedIn && c.hasServer,
+      render: () => <ThisDevice />,
+    },
+    {
+      id: 'ha-person',
+      group: 'notifications',
+      show: (c) => c.signedIn && c.hasServer,
+      render: () => <HaPerson />,
+    },
+    {
+      id: 'integration-docs',
+      group: 'integrations',
+      show: () => true,
+      render: () => <IntegrationsDocs />,
+    },
     { id: 'telegram', group: 'integrations', show: (c) => c.hasServer, render: () => <Telegram /> },
-    { id: 'api-tokens', group: 'integrations', show: (c) => c.hasServer, render: () => <ApiTokens /> },
-    { id: 'agents', group: 'integrations', show: (c) => c.isAdmin && c.hasServer, render: () => <Agents /> },
-    { id: 'nl-commands', group: 'integrations', show: (c) => c.isAdmin && c.hasServer, render: () => <NlCommands /> },
-    { id: 'users', group: 'admin', show: (c) => c.isAdmin && c.hasServer, render: () => <AdminUsers /> },
+    {
+      id: 'api-tokens',
+      group: 'integrations',
+      show: (c) => c.hasServer,
+      render: () => <ApiTokens />,
+    },
+    {
+      id: 'agents',
+      group: 'integrations',
+      show: (c) => c.isAdmin && c.hasServer,
+      render: () => <Agents />,
+    },
+    {
+      id: 'nl-commands',
+      group: 'integrations',
+      show: (c) => c.isAdmin && c.hasServer,
+      render: () => <NlCommands />,
+    },
+    {
+      id: 'users',
+      group: 'admin',
+      show: (c) => c.isAdmin && c.hasServer,
+      render: () => <AdminUsers />,
+    },
     { id: 'about', group: 'about', show: () => true, render: () => <AboutSection /> },
     { id: 'install', group: 'about', show: () => true, render: () => <InstallApp /> },
   ];
 
-  const visible = SECTIONS.filter((s) => s.show(ctx));
+  const [params] = useSearchParams();
+  const section = params.get('section') ?? '';
+  const [search, setSearch] = useState(section);
+  useEffect(() => setSearch(section), [section]);
+  const hints: Record<string, string> = {
+    data: 'backup restore export import files attachments purge',
+    features: 'simple standard advanced custom interface visibility time tracking',
+    appearance: 'colour theme light dark font',
+    recipes: 'cups metric cooking units',
+    security: 'password authentication 2fa',
+    sync: 'server login account sign in',
+    reminders: 'due alerts push',
+    'ha-person': 'home assistant location gps',
+    'nl-commands': 'ai assistant llm',
+    gestures: 'mobile swipe touch',
+  };
+  const visible = SECTIONS.filter(
+    (s) =>
+      s.show(ctx) &&
+      search
+        .toLowerCase()
+        .trim()
+        .split(/\s+/)
+        .every((word) =>
+          [
+            s.id,
+            s.id.replaceAll('-', ' '),
+            hints[s.id],
+            GROUPS.find((g) => g.id === s.group)?.label,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(word),
+        ),
+  );
   const groups = GROUPS.filter((g) => visible.some((s) => s.group === g.id));
   const active = useActiveGroup(groups.map((g) => g.id));
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
       <h1 className="mb-4 text-2xl font-bold tracking-tight">Settings</h1>
+      <input
+        type="search"
+        aria-label="Search settings"
+        placeholder="Search settings…"
+        className="mb-5 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      {!groups.length && <p className="text-sm text-text-muted">No matching settings.</p>}
       <SettingsNavMobile groups={groups} active={active} />
       <div className="lg:grid lg:grid-cols-[9rem_1fr] lg:gap-10">
         <SettingsNav groups={groups} active={active} />

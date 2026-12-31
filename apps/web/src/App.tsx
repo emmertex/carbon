@@ -1,6 +1,9 @@
-import { useRef, useEffect, lazy, Suspense } from 'react';
+import { trial } from './lib/trial';
+import { useRef, useEffect, useState, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
-import { Menu } from 'lucide-react';
+import { WorkspaceSearch } from '@/components/WorkspaceSearch';
+import { LibraryView } from '@/views/LibraryView';
+import { Menu, Search } from 'lucide-react';
 import { getItem } from '@carbon/core';
 import { useStore, getCurrentUserId } from '@/lib/store';
 import { getDb } from '@/lib/db';
@@ -30,8 +33,6 @@ import { DeleteAccountView } from '@/views/DeleteAccountView';
 import { SignInGate } from '@/components/SignInGate';
 import { RenewGate } from '@/components/RenewGate';
 import { SyncEpochGate } from '@/components/SyncEpochGate';
-import { ComplexityPicker } from '@/components/onboarding/ComplexityPicker';
-import { SyncIntro } from '@/components/onboarding/SyncIntro';
 
 // Rarely visited (settings/admin) or marketing-only (apex host) screens — split out of
 // the main bundle so the everyday task-list path doesn't pay for their code.
@@ -110,6 +111,22 @@ function AppInner() {
 
   // App-wide keyboard shortcuts (screen switching, focus quick-add, scrolling).
   useGlobalHotkeys({ navigate, focusQuickAdd });
+  const [searchOpen, setSearchOpen] = useState(false);
+  function openSearch() {
+    setSidebarOpen(false);
+    setSearchOpen(true);
+  }
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) ||
+          event.key.toLowerCase() !== 'k' || document.querySelector('[role=dialog], [contenteditable=true]:focus')) return;
+      event.preventDefault();
+      setSidebarOpen(false);
+      setSearchOpen(true);
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [setSidebarOpen]);
 
   // Desktop only: receive tasks forwarded from the spotlight quick-add window.
   useDesktopQuickAddBridge();
@@ -171,7 +188,7 @@ function AppInner() {
         }
         return;
       }
-      const m = window.location.pathname.match(/^\/(?:project|focus|note)\/(.+)$/);
+      const m = location.pathname.match(/^\/(?:project|focus|note|notes|recipes)\/(.+)$/);
       const parentId = m ? decodeURIComponent(m[1]!) : null;
       let last: string | null = null;
       let imported = 0;
@@ -209,7 +226,7 @@ function AppInner() {
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('drop', onDrop);
     };
-  }, []);
+  }, [location.pathname]);
 
   // Pane gestures (compact only). Zones are decided by the touch-start X: the left
   // edge opens the nav drawer, the right edge runs a configurable action, and the
@@ -233,7 +250,7 @@ function AppInner() {
     if (action === 'inbox') return navigate('/inbox');
     if (action === 'plan') return navigate('/plan');
     // projectRoot: climb to the top-level project of the current container (or note).
-    const m = location.pathname.match(/^\/(?:project|focus|note)\/(.+)$/);
+    const m = location.pathname.match(/^\/(?:project|focus|note|notes|recipes)\/(.+)$/);
     if (!m) return navigate('/today');
     let cur = getItem(getDb(), m[1]!);
     while (cur?.parent_id) {
@@ -323,7 +340,7 @@ function AppInner() {
           onClick={() => setSidebarOpen(false)}
         />
       )}
-      <Sidebar />
+      <Sidebar onSearch={openSearch} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar — shown on narrow and medium screens, hidden on wide */}
@@ -335,9 +352,14 @@ function AppInner() {
           >
             <Menu size={20} />
           </button>
-          <span className="font-semibold">Carbon</span>
+          <span className="flex-1 font-semibold">Carbon</span>
+          <button onClick={openSearch} aria-label="Search Carbon" className="rounded-lg p-2 hover:bg-surface-2"><Search size={20}/></button>
         </header>
 
+        {trial && <div className="flex items-center justify-between gap-2 border-b border-border bg-accent-soft px-4 py-2 text-xs">
+          <span>Carbon {__APP_VERSION__} · Offline trial</span>
+          <button className="font-medium text-accent" onClick={()=>navigate('/settings?section=data')}>Backup &amp; import</button>
+        </div>}
         <TimerBar />
 
         <div data-workspace-panes className="flex min-h-0 flex-1">
@@ -397,6 +419,8 @@ function AppInner() {
                 <Route path="/time" element={<TimeTrackedView />} />
                 <Route path="/project/:id" element={<ContainerView />} />
                 <Route path="/focus/:id" element={<ContainerView />} />
+                <Route path="/notes/:id?" element={<LibraryView />} />
+                <Route path="/recipes/:id?" element={<LibraryView key="recipes" recipes />} />
                 <Route path="/note/:id" element={<NoteView />} />
                 <Route path="/trash" element={<TrashView />} />
                 <Route path="/tags" element={<TagsView />} />
@@ -412,8 +436,7 @@ function AppInner() {
       </div>
 
       <Snackbar />
-      <ComplexityPicker />
-      <SyncIntro />
+      {searchOpen && <WorkspaceSearch close={() => setSearchOpen(false)} />}
     </div>
   );
 }

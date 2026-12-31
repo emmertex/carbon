@@ -166,6 +166,7 @@ export function eraseIdentitySettings(namespace: string): void {
         base as (typeof LEGACY_SETTING_KEYS)[number],
       ) ||
       base.startsWith("carbon.review.") ||
+      base.startsWith("carbon.cook.") ||
       base.startsWith(LEGACY_VIEWPREFS_PREFIX)
     ) {
       localStorage.removeItem(key);

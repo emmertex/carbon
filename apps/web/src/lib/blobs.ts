@@ -1,3 +1,4 @@
+import { trial } from './trial';
 import localforage from "localforage";
 import { blobRefIndex, type Db } from "@carbon/core";
 import {
@@ -36,7 +37,7 @@ function store(): typeof localforage {
   let s = storeCache.get(key);
   if (!s) {
     s = localforage.createInstance({
-      name: "carbon",
+      name: trial ? "carbon_trial" : "carbon",
       storeName: `blobs|${key}`,
     });
     storeCache.set(key, s);
@@ -165,7 +166,7 @@ export function resetBlobsForTest(): void {
 
 /** The pre-A3 single-tenant blob store (read only by the one-time migration). */
 const LEGACY_BLOBS = localforage.createInstance({
-  name: "carbon",
+  name: trial ? "carbon_trial" : "carbon",
   storeName: "blobs",
 });
 const PENDING_KEY = "pendingBlobs";

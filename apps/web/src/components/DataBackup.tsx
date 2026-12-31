@@ -90,12 +90,6 @@ export function DataBackup() {
     setMsg(null);
     try {
       const p = await inspectBackup(file);
-      if (p.users.length === 0) {
-        // Nothing to map — merge straight in.
-        await applyImport(p, {});
-        window.location.reload();
-        return;
-      }
       setParsed(p); // open the user-mapping modal
       setBusy(null);
     } catch (err) {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { trial } from './lib/trial';
+import { BrowserRouter, HashRouter } from 'react-router-dom';
 import './index.css';
 import App from './App';
 import { initDb, registerPersistFlush } from './lib/db';
@@ -17,7 +18,7 @@ import { startSyncLoop, syncNow, restoreSessionOrGate, fetchHostInfo } from './l
 import { registerSW } from 'virtual:pwa-register';
 import './lib/pwa'; // capture the install prompt at startup
 
-registerSW({ immediate: true });
+if (!trial) registerSW({ immediate: true });
 applyTheme(getThemeMode(), getLightTheme(), getDarkTheme());
 applyAccent(getAccent());
 
@@ -60,6 +61,10 @@ function bootApp(): void {
       useStore.getState().setReady(true);
       // Resolve host role first so a tenant host is wired to its origin (and the
       // offline host detached) before we fetch identity / sync.
+      if (trial) {
+        useStore.getState().setSettingsHydrated(true);
+        return;
+      }
       await fetchHostInfo();
       // Restore a saved session (or present the sign-in gate) for this workspace,
       // honouring a per-workspace sign-out-by-choice — see restoreSessionOrGate.
@@ -77,6 +82,10 @@ function bootApp(): void {
       if (localRemindersPref()) void startLocalReminders();
     } catch (err) {
       console.error('Failed to initialize Carbon:', err);
+      if (trial) {
+        const root = document.getElementById('root');
+        if (root) root.textContent = 'Carbon could not open browser storage. Try the local server preview in a normal browser window.';
+      }
     }
   }
   void boot();
@@ -84,10 +93,11 @@ function bootApp(): void {
   // StrictMode double-invokes render/effects in dev, which doubles render cost and
   // would skew (and slow) the perf benchmark. Skip it only when perf mode is active
   // so render timings reflect a single real render.
+  const Router = trial ? HashRouter : BrowserRouter;
   const tree = (
-    <BrowserRouter>
+    <Router>
       <App />
-    </BrowserRouter>
+    </Router>
   );
 
   createRoot(document.getElementById('root')!).render(

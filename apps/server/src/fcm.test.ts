@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test, describe } from 'node:test';
+import { test, describe, mock } from 'node:test';
+import dns from 'node:dns/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { makeTestDb } from './test-app';
 import {
   ensureFcmTable,
@@ -103,6 +105,10 @@ function withFcm(
   oauthTokens: string[],
 ) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  // safeFetch resolves the endpoint before invoking the stubbed fetch.
+  // Keep these transport tests entirely offline, like integration.test.ts.
+  const lookup = mock.method(dns, 'lookup', async () => [{address:'8.8.8.8', family:4}]);
+  syncBuiltinESMExports();
   const realFetch = globalThis.fetch;
   const prevEnv = process.env.FCM_SERVICE_ACCOUNT_JSON;
   process.env.FCM_SERVICE_ACCOUNT_JSON = JSON.stringify({
@@ -126,6 +132,8 @@ function withFcm(
     calls,
     restore() {
       globalThis.fetch = realFetch;
+      lookup.mock.restore();
+      syncBuiltinESMExports();
       if (prevEnv === undefined) delete process.env.FCM_SERVICE_ACCOUNT_JSON;
       else process.env.FCM_SERVICE_ACCOUNT_JSON = prevEnv;
       resetFcmStateForTests();
