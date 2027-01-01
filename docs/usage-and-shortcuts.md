@@ -78,6 +78,19 @@ The desktop app adds a **global hotkey** (`Ctrl/⌘ + Shift + A`) and a **system
 that pop a spotlight capture bar from anywhere — type a task (or an NL command) and it lands
 in your inbox without switching windows. See [native apps](native-apps.md#quick-add-global-hotkey--tray).
 
+## Copy, cut and duplicate tasks
+
+Select a task and press **Ctrl/⌘ + C** to copy its whole branch, including
+collapsed subtasks. **Ctrl/⌘ + X** leaves the branch in place until you paste it.
+In the same Carbon tab or window, select the row you want to paste after and
+press **Ctrl/⌘ + V**. To append instead, open a project, a focused task or
+Inbox and paste with no child row selected. A sorted view uses its own display order.
+
+Right-click a task or open **⋯ → Duplicate** to put a copy immediately after
+the original without changing the clipboard. Copies retain completion states,
+tags, dates, notes and links within the branch. Time logs, comments and sharing
+permissions stay with the original. Pasting into a text field gives a Markdown checklist.
+
 ## Copy as Markdown
 
 Use **Copy as Markdown** in an item’s row menu to copy it and its subtasks as a checklist.
@@ -104,6 +117,8 @@ Work from anywhere (ignored while typing in a field):
 |-----|--------|
 | **g** then **t / i / f / a / p / o / r / d** | go to Today / Inbox / Flagged / All / Plan / Forecast / Review / Recently Deleted |
 | **c** or **/** | focus the quick-add bar |
+| **Ctrl/⌘ + C / X** | copy or cut the selected task and its subtasks |
+| **Ctrl/⌘ + V** | paste the branch after the selected task or into the open container |
 | **Ctrl/⌘ + Z** | undo the last change |
 | **Ctrl/⌘ + Shift + Z** | redo |
 | **Home / End** | scroll the list to top / bottom |
@@ -128,7 +143,7 @@ keyboard-drivable (focus the list first — click it or press **Tab**). `mod` be
 | **PageUp / PageDown** | jump focus ~10 rows up / down |
 | **mod + ↑ / ↓** | reorder the focused task among its siblings *(outline)* |
 | **mod + ← / →** | collapse / expand the focused task's children *(outline)* |
-| **Tab / Shift-Tab** | indent / outdent (re-nest under previous sibling / up to grandparent) *(outline)* |
+| **Tab / Shift-Tab** | indent / outdent (re-nest under previous visible sibling / up to grandparent) *(outline)* |
 | **Enter** | edit the focused task's title inline *(outline)*, or open detail *(list)* |
 | **Ctrl/⌘ + Enter** | open the focused task's detail pane |
 | **Space** | toggle complete (with a brief "just completed" hold so it doesn't vanish instantly) |

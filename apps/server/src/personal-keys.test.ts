@@ -38,6 +38,36 @@ test('personal REST keys intersect scope, subtree, live permissions, expiry and 
     assert.equal((await request(key.token, path, 'POST', {})).status, 403, path);
   const read = await (await request(member.token, '/keys', 'POST', { name: 'reader', scopes: ['tasks:read'], projectIds: [project.id] })).json() as {token:string};
   assert.equal((await request(read.token, `/tasks/${inside.id}`, 'PATCH', { title: 'denied' })).status, 403);
+  // Edit the original key in place. Neither an API key nor another session can edit it.
+  const path = `/keys/${key.id}`;
+  const grant = { scopes: ['tasks:read'], projectIds: null };
+  const identity = () => t.db.get('SELECT id, user_id, token_hash, name, created_at, expires_at, rest_only FROM api_tokens WHERE id = ?', [key.id]);
+  const before = identity();
+  assert.equal((await request(admin.token, path, 'PATCH', grant)).status, 404);
+  assert.equal((await request(key.token, path, 'PATCH', grant)).status, 403);
+  const privateProject = createItem(t.db, t.deviceId, { type: 'project', title: 'private', ownerId: admin.id });
+  for (const invalid of [null, {}, { name: 'rename' }, { scopes: [] }, { scopes: ['admin'] },
+    { scopes: [['tasks:read']] }, { projectIds: [] }, { projectIds: [privateProject.id] },
+    { projectIds: [outside.id] }, { projectIds: null, expiresAt: null }]) {
+    assert.equal((await request(member.token, path, 'PATCH', invalid)).status, 400);
+  }
+  assert.equal((await request(key.token, `/tasks/${outside.id}`)).status, 403);
+  const changed = await request(member.token, path, 'PATCH', grant);
+  assert.equal(changed.status, 200);
+  assert.deepEqual(await changed.json(), { ok: true });
+  assert.deepEqual(identity(), before);
+  assert.equal((await request(key.token, `/tasks/${outside.id}`)).status, 200);
+  const future = createItem(t.db, t.deviceId, { type: 'project', title: 'future', ownerId: member.id });
+  const added = createItem(t.db, t.deviceId, { title: 'added', parentId: future.id, ownerId: member.id });
+  assert.equal((await request(key.token, `/tasks/${added.id}`)).status, 200);
+  assert.equal((await request(key.token, `/tasks/${inside.id}`, 'PATCH', { title: 'denied' })).status, 403);
+  assert.equal((await request(member.token, path, 'PATCH', { projectIds: [project.id] })).status, 200);
+  assert.equal((await request(key.token, `/tasks/${added.id}`)).status, 403);
+  assert.equal((await request(key.token, `/tasks/${inside.id}`, 'PATCH', { title: 'denied' })).status, 403);
+  assert.equal((await request(member.token, path, 'PATCH', { scopes: ['tasks:read', 'tasks:write'] })).status, 200);
+  assert.equal((await request(key.token, `/tasks/${inside.id}`, 'PATCH', { title: 'allowed again' })).status, 200);
+  assert.equal((await request(key.token, `/tasks/${outside.id}`)).status, 403);
+  assert.deepEqual(identity(), before);
   shareItem(t.db, t.deviceId, project.id, member.id, 'read');
   assert.equal((await request(key.token, `/tasks/${inside.id}`, 'PATCH', { title: 'denied' })).status, 403);
   t.db.run('UPDATE shares SET deleted = 1 WHERE item_id = ? AND user_id = ?', [project.id, member.id]);
@@ -47,7 +77,14 @@ test('personal REST keys intersect scope, subtree, live permissions, expiry and 
   t.db.run('UPDATE api_tokens SET expires_at = NULL WHERE id = ?', [key.id]);
   assert.equal((await request(member.token, `/keys/${key.id}`, 'DELETE')).status, 200);
   assert.equal((await request(key.token, '/tasks')).status, 401);
+  assert.equal((await request(member.token, path, 'PATCH', grant)).status, 404);
+  const limited = await (await request(member.token, '/keys', 'POST', {
+    name: 'limited', scopes: ['tasks:read', 'tasks:write'], projectIds: [future.id],
+  })).json() as { id: string };
   assert.equal((await request(admin.token, '/admin/key-policy', 'PUT', { membersAllowed: false })).status, 200);
+  assert.equal((await request(member.token, `/keys/${limited.id}`, 'PATCH', grant)).status, 403);
+  assert.equal((await request(member.token, `/keys/${limited.id}`, 'PATCH', { scopes: ['tasks:read'] })).status, 200);
+  assert.equal((await request(member.token, `/keys/${limited.id}`, 'PATCH', { scopes: ['tasks:write'] })).status, 403);
   assert.equal((await request(member.token, '/keys', 'POST', { name: 'disabled', scopes: ['tasks:read'] })).status, 403);
   assert.equal((await request(admin.token, '/admin/agents', 'POST', { name: 'old', username: 'old', kind: 'webhook' })).status, 201);
 });

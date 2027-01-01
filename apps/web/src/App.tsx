@@ -110,7 +110,7 @@ function AppInner() {
   const location = useLocation();
 
   // App-wide keyboard shortcuts (screen switching, focus quick-add, scrolling).
-  useGlobalHotkeys({ navigate, focusQuickAdd });
+  useGlobalHotkeys({ navigate, focusQuickAdd, pathname: location.pathname });
   const [searchOpen, setSearchOpen] = useState(false);
   function openSearch() {
     setSidebarOpen(false);

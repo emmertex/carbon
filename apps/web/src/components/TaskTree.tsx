@@ -274,6 +274,13 @@ export function TaskTree({
   const idxOf = (id: string | null) => visible.findIndex((f) => f.id === id);
   const wideEnough = () => !isCompactViewport();
 
+  // Paste and Duplicate select their new row outside this component. Keep
+  // subsequent arrow navigation anchored to the same row as the selection.
+  const selectedId = useStore((s) => s.selectedId);
+  useEffect(() => {
+    if (selectedId && selectedId !== rootId) setFocusedId(selectedId);
+  }, [selectedId, rootId]);
+
   // Keep the keyboard-focused row in view.
   useEffect(() => {
     if (!focusedId) return;
@@ -358,6 +365,18 @@ export function TaskTree({
     if (sel && visible.some((f) => f.id === sel)) setFocusedId(sel);
   }
 
+  function changeIndent(id: string, outdent: boolean, title?: string) {
+    const parentId = mutate((db, dev) => {
+      if (title !== undefined) updateFromQuickAdd(db, dev, id, title);
+      if (outdent) {
+        outdentItem(db, dev, id, rootId);
+        return;
+      }
+      return indentItem(db, dev, id, visible);
+    });
+    if (parentId && collapsedSet.has(parentId)) toggleCollapsed(parentId);
+  }
+
   function onKeyDown(e: React.KeyboardEvent) {
     if (editingId || e.target !== e.currentTarget) return; // inputs and sortable rows handle their own keys
     setKbMode(true);
@@ -391,9 +410,7 @@ export function TaskTree({
       case 'Tab':
         if (!cur) return;
         e.preventDefault();
-        return mutate((db, dev) =>
-          e.shiftKey ? outdentItem(db, dev, cur.id, rootId) : indentItem(db, dev, cur.id),
-        );
+        return changeIndent(cur.id, e.shiftKey);
       case 'Enter':
         if (!cur) return;
         e.preventDefault();
@@ -462,11 +479,7 @@ export function TaskTree({
       containerRef.current?.focus();
     } else if (e.key === 'Tab') {
       e.preventDefault();
-      mutate((db, dev) => {
-        updateFromQuickAdd(db, dev, id, editText.trim());
-        if (e.shiftKey) outdentItem(db, dev, id, rootId);
-        else indentItem(db, dev, id);
-      });
+      changeIndent(id, e.shiftKey, editText.trim());
     }
   }
 
@@ -523,6 +536,7 @@ export function TaskTree({
       <SortableContext items={visible.map((f) => f.id)} strategy={verticalListSortingStrategy}>
         <div
           ref={containerRef}
+          data-focused-task={kbMode && !wideEnough() ? focusedId : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
           onClick={onContainerClick}

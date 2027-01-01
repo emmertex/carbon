@@ -1,4 +1,4 @@
-import { applyItemLink } from "./item-links";
+import { applyItemLink, linkedItems, setItemLink } from "./item-links";
 import { applyReviewEntry } from './review-progress';
 import { v4 as uuidv4 } from "uuid";
 import type { Db, Row } from "./db";
@@ -1469,14 +1469,27 @@ export function reorderSibling(
   moveItem(db, deviceId, id, it.parent_id, order);
 }
 
-/** Indent: nest the item under its previous sibling (appended). */
-export function indentItem(db: Db, deviceId: string, id: string): void {
-  const it = getItem(db, id);
-  if (!it) return;
-  const sibs = orderedSiblings(db, it.parent_id);
-  const idx = sibs.findIndex((s) => s.id === id);
-  if (idx <= 0) return; // nothing to nest under
-  moveItem(db, deviceId, id, sibs[idx - 1]!.id);
+/** Indent one level under the previous visible sibling. Hidden completed
+ * siblings must never be selected as parents: moveItem would reopen them. */
+export function indentItem(
+  db: Db,
+  deviceId: string,
+  id: string,
+  visible: readonly { id: string; parentId: string | null }[],
+): string | undefined {
+  const index = visible.findIndex(row => row.id === id);
+  if (index <= 0) return;
+  const item = getItem(db, id);
+  if (!item || item.deleted || item.parent_id !== visible[index]!.parentId) return;
+  for (let i = index - 1; i >= 0; i--) {
+    const row = visible[i]!;
+    if (row.id === item.parent_id) break;
+    if (row.parentId !== item.parent_id) continue;
+    const parent = getItem(db, row.id);
+    if (!parent || parent.deleted || parent.parent_id !== item.parent_id) return;
+    moveItem(db, deviceId, id, parent.id);
+    return parent.id;
+  }
 }
 
 /** Outdent: move the item up to its grandparent, right after its old parent.
@@ -1501,6 +1514,107 @@ export function outdentItem(
   moveItem(db, deviceId, id, grand, (parent.sort_order + after) / 2);
 }
 
+export type TaskClipboard =
+  | { cut: true; id: string }
+  | { cut: false; nodes: {
+      item: Item;
+      tags: string[];
+      predecessors: string[];
+      links: string[];
+    }[] };
+
+/** Copies freeze the entire outline, including collapsed children. A cut
+ * keeps only the live root so edits made before pasting travel with it. */
+export function captureTask(db: Db, id: string, cut = false): TaskClipboard {
+  const root = getItem(db, id);
+  if (!root || root.deleted || root.type !== "task" || root.sys_kind)
+    throw new Error("Select an available task");
+  if (cut) return { cut: true, id };
+
+  const seen = new Set<string>();
+  const queue = [root];
+  const nodes = [];
+  for (const item of queue) {
+    if (seen.has(item.id)) throw new Error("Circular task hierarchy");
+    seen.add(item.id);
+    nodes.push({
+      item,
+      tags: getItemTags(db, item.id).map(t => t.id),
+      predecessors: getPredecessors(db, item.id).map(p => p.id),
+      links: linkedItems(db, item.id).map(l => l.id),
+    });
+    queue.push(...getChildren(db, item.id));
+  }
+  return { cut: false, nodes };
+}
+
+export function pasteTask(
+  db: Db,
+  deviceId: string,
+  clip: TaskClipboard,
+  destination: { after: string } | { parent: string | null },
+  ownerId: string | null,
+): string {
+  const anchor = "after" in destination ? getItem(db, destination.after) : null;
+  if ("after" in destination && (!anchor || anchor.deleted))
+    throw new Error("Paste location no longer exists");
+  const parentId = "parent" in destination ? destination.parent : anchor!.parent_id;
+  const visited = new Set<string>();
+  for (let id = parentId; id;) {
+    if (visited.has(id) || (clip.cut && id === clip.id))
+      throw new Error("Cannot move a task into its own subtree");
+    visited.add(id);
+    const item = getItem(db, id);
+    if (!item || item.deleted || item.type === "folder")
+      throw new Error("Paste location unavailable");
+    id = item.parent_id;
+  }
+
+  return db.transaction(() => {
+    const order = anchor ? siblingOrderAfter(db, anchor) : nextSortOrder(db, parentId);
+    if (clip.cut) {
+      const source = getItem(db, clip.id);
+      if (!source || source.deleted || source.type !== "task")
+        throw new Error("Cut task no longer available");
+      if (anchor?.id === clip.id) throw new Error("Choose another paste location");
+      moveItem(db, deviceId, clip.id, parentId, order);
+      return clip.id;
+    }
+
+    const ids = new Map(clip.nodes.map(({ item }) => [item.id, uuidv4()]));
+    const root = clip.nodes[0]!.item;
+    for (const { item, tags } of clip.nodes) {
+      const id = ids.get(item.id)!;
+      recordOp(db, deviceId, id, {
+        ...createPatch(item),
+        owner_id: ownerId,
+        parent_id: item === root ? parentId : ids.get(item.parent_id!)!,
+        sort_order: item === root ? order : item.sort_order,
+      });
+      if (tags.length) setItemTags(db, deviceId, id, tags);
+    }
+    // Only recreate relationships within the copied branch.
+    for (const { item, predecessors, links } of clip.nodes) {
+      const id = ids.get(item.id)!;
+      for (const pred of predecessors) {
+        if (ids.has(pred)) setItemDepLink(db, deviceId, ids.get(pred)!, id, false);
+      }
+      for (const link of links) {
+        if (item.id < link && ids.has(link)) setItemLink(db, deviceId, id, ids.get(link)!);
+      }
+    }
+    if (root.status !== "done") reopenParentIfNeeded(db, deviceId, parentId);
+    return ids.get(root.id)!;
+  });
+}
+
+function siblingOrderAfter(db: Db, it: Item): number {
+  const siblings = orderedSiblings(db, it.parent_id);
+  const index = siblings.findIndex(s => s.id === it.id);
+  const next = siblings[index + 1]?.sort_order ?? it.sort_order + 1;
+  return (it.sort_order + next) / 2;
+}
+
 /** Create an empty sibling right after `afterId`. */
 export function createSiblingAfter(
   db: Db,
@@ -1510,16 +1624,11 @@ export function createSiblingAfter(
 ): Item {
   const it = getItem(db, afterId);
   const parentId = it?.parent_id ?? null;
-  const sibs = orderedSiblings(db, parentId);
-  const idx = sibs.findIndex((s) => s.id === afterId);
-  const cur = it?.sort_order ?? 0;
-  const next =
-    idx >= 0 && idx < sibs.length - 1 ? sibs[idx + 1]!.sort_order : cur + 1;
   return createItem(db, deviceId, {
     title: "",
     parentId,
     ownerId,
-    sortOrder: (cur + next) / 2,
+    sortOrder: it ? siblingOrderAfter(db, it) : undefined,
   });
 }
 

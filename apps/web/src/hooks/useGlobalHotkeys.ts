@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
+import { handleTaskClipboard } from '@/lib/taskClipboard';
 import { undo, redo } from '@/lib/undo';
 
 /** `g`-leader "go to" destinations. */
@@ -61,12 +62,12 @@ function scrollMain(key: string): void {
  */
 export function useGlobalHotkeys(opts: {
   navigate: NavigateFunction;
+  pathname: string;
   focusQuickAdd: () => void;
 }): void {
-  const { navigate, focusQuickAdd } = opts;
   // Latest callbacks without re-binding the window listener every render.
   const ref = useRef(opts);
-  ref.current = { navigate, focusQuickAdd };
+  ref.current = opts;
 
   useEffect(() => {
     let leader = false;
@@ -128,8 +129,19 @@ export function useGlobalHotkeys(opts: {
       }
     }
 
+    function onClipboard(event: ClipboardEvent) {
+      if (!isEditable(event.target) && !isEditable(document.activeElement))
+        handleTaskClipboard(event, ref.current.pathname);
+    }
+
+    window.addEventListener('copy', onClipboard);
+    window.addEventListener('cut', onClipboard);
+    window.addEventListener('paste', onClipboard);
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('copy', onClipboard);
+      window.removeEventListener('cut', onClipboard);
+      window.removeEventListener('paste', onClipboard);
       window.removeEventListener('keydown', onKeyDown);
       clearLeader();
     };

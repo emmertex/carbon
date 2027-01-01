@@ -309,6 +309,36 @@
       }
     },
     "/api/keys/{id}": {
+      "patch": {
+        "summary": "Edit personal API key permissions",
+        "description": "Requires the owner's human session. Omitted fields are unchanged. The key secret and expiry are preserved. When member creation is disabled, members may only reduce grants.",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "scopes": { "type": "array", "minItems": 1, "items": { "type": "string", "enum": ["tasks:read", "tasks:write", "inbox:write"] } },
+                  "projectIds": { "type": "array", "nullable": true, "minItems": 1, "maxItems": 100, "items": { "type": "string" }, "description": "Accessible project subtree roots. Null grants all accessible tasks including Inbox." }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Permissions updated without rotating the key" },
+          "400": { "description": "Invalid permissions or projects" },
+          "403": { "description": "Policy prevents expanding permissions" },
+          "404": { "description": "Key unavailable to this owner" }
+        }
+      },
       "delete": {
         "summary": "Revoke personal API token",
         "description": "Requires a human session. Personal keys cannot manage keys. Member creation is subject to administrator policy.",

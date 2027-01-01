@@ -103,10 +103,22 @@ export interface ApiToken {
   last_used_at: string | null;
 }
 
-export async function adminListTokens(): Promise<ApiToken[]> {
+export async function adminListTokens(): Promise<{ tokens: ApiToken[]; membersAllowed: boolean }> {
   const res = await fetch(url('/api/keys'), { headers: authHeaders(getServerConfig()) });
-  if (!res.ok) throw new Error(`list tokens failed: ${res.status}`);
-  return ((await res.json()) as { tokens: ApiToken[] }).tokens;
+  if (!res.ok) throw new Error(await errMsg(res, 'Could not load API keys'));
+  return res.json();
+}
+
+export async function updateTokenPermissions(id: string, permissions: {
+  scopes: string[];
+  projectIds: string[] | null;
+}): Promise<void> {
+  const res = await fetch(url(`/api/keys/${encodeURIComponent(id)}`), {
+    method: 'PATCH',
+    headers: authHeaders(getServerConfig()),
+    body: JSON.stringify(permissions),
+  });
+  if (!res.ok) throw new Error(await errMsg(res, 'Could not update key permissions'));
 }
 
 /** Returns the plaintext token (shown only once). */
@@ -121,7 +133,7 @@ export async function adminCreateToken(input: {
     headers: authHeaders(getServerConfig()),
     body: JSON.stringify(input),
   });
-  if (!res.ok) throw new Error(`create token failed: ${res.status}`);
+  if (!res.ok) throw new Error(await errMsg(res, 'Could not create key'));
   return ((await res.json()) as { token: string }).token;
 }
 
@@ -370,11 +382,6 @@ export async function adminGetNlUsage(): Promise<{
   return (await res.json()) as { total: UsageTotals; byKind: Record<string, UsageTotals> };
 }
 
-export async function memberKeyPolicy(): Promise<boolean> {
-  const res = await fetch(url('/api/keys'), { headers: authHeaders(getServerConfig()) });
-  if (!res.ok) throw new Error('Could not load key policy');
-  return (await res.json() as { membersAllowed: boolean }).membersAllowed;
-}
 export async function setMemberKeyPolicy(membersAllowed: boolean): Promise<void> {
   const res = await fetch(url('/api/admin/key-policy'), { method: 'PUT', headers: authHeaders(getServerConfig()), body: JSON.stringify({ membersAllowed }) });
   if (!res.ok) throw new Error('Could not update key policy');

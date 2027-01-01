@@ -2,11 +2,20 @@
 
 ## Personal API keys
 
-Create a key in Settings → Integrations → Personal API keys. Copy its secret once;
-only its hash is stored. Keys act as their owner with their current permissions.
-Choose expiry and optional project subtrees. Key-creation and policy requests must
-be JSON objects; malformed/null bodies are rejected before any change. A member can manage their own keys;
-administrators can disable member key creation and revoke keys through administration.
+Create a key in Settings → Integrations → Personal API keys. Copy its secret once.
+Carbon stores only its hash. **All Projects** covers Inbox and all current and
+future projects the owner can access. **Selected projects** limits the key to
+the chosen project subtrees. Choose at least one project in this mode.
+
+Choose **Edit permissions** beside a key, adjust its scopes or project access,
+then **Save permissions**. The same token works with the new permissions from
+the next request. Its expiry stays unchanged. When an administrator disables
+member key creation, members can still reduce existing grants or revoke keys.
+
+A human session can send `PATCH /api/keys/{id}` for its own key. Supply
+`scopes`, `projectIds` or both in a JSON object. Omitted fields stay unchanged.
+Use `"projectIds": null` for All Projects or an array of 1–100 accessible project
+IDs for Selected projects. The response contains only `{"ok": true}`.
 
 Personal keys expose GET/POST `/api/tasks`, GET/PATCH `/api/tasks/{id}`,
 POST `/api/tasks/{id}/complete`, GET/POST `/api/tasks/{id}/comments`,

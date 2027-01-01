@@ -96,6 +96,7 @@ import {
   setPassword,
   hashPassword,
   createToken,
+  SCOPES,
   listTokens,
   revokeToken,
   revokeAllTokens,
@@ -2670,8 +2671,27 @@ export function buildTenantApp(
   });
 
   // Personal keys: members manage their own; admins can disable member creation.
-  api.get("/keys", requireHumanSession, (c) => c.json({ tokens: listTokens(db, c.get("userId")),
-    membersAllowed: db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'member_api_keys'")?.value !== "disabled" }));
+  function membersCanCreateKeys() {
+    return db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'member_api_keys'")?.value !== "disabled";
+  }
+
+  function validScopes(value: unknown): value is string[] {
+    return Array.isArray(value) && value.length > 0 && value.every(scope => SCOPES.includes(scope));
+  }
+
+  function validProjects(uid: string, value: unknown): value is string[] | null {
+    return value === null || (Array.isArray(value) && value.length > 0 && value.length <= 100 &&
+      value.every(id => {
+        if (typeof id !== "string") return false;
+        const project = getItem(db, id);
+        return project?.type === "project" && !project.deleted && canSee(uid, id);
+      }));
+  }
+
+  api.get("/keys", requireHumanSession, (c) => c.json({
+    tokens: listTokens(db, c.get("userId")),
+    membersAllowed: membersCanCreateKeys(),
+  }));
   api.put("/admin/key-policy", requireAdmin, async (c) => {
     const body = await c.req.json().catch(() => ({}));
     if (!body || typeof body.membersAllowed !== "boolean") return c.json({ error: "membersAllowed must be boolean" }, 400);
@@ -2681,18 +2701,17 @@ export function buildTenantApp(
   });
   api.post("/keys", requireHumanSession, async (c) => {
     const uid = c.get("userId");
-    if (c.get("role") !== "admin" && db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'member_api_keys'")?.value === "disabled")
+    if (c.get("role") !== "admin" && !membersCanCreateKeys())
       return c.json({ error: "Member API key creation is disabled by the administrator." }, 403);
     const b = await c.req.json().catch(() => ({}));
     if (!b || typeof b !== "object" || Array.isArray(b)) return c.json({ error: "Invalid key request" }, 400);
     if (typeof b.name !== "string" || !b.name.trim() || b.name.length > 100 ||
-        !Array.isArray(b.scopes) || !b.scopes.length || b.scopes.some((s: unknown) => !["tasks:read", "tasks:write", "inbox:write"].includes(String(s))))
+        !validScopes(b.scopes))
       return c.json({ error: "Invalid key name or scopes" }, 400);
     if (b.expiresAt != null && (typeof b.expiresAt !== "string" || !(Date.parse(b.expiresAt) > Date.now())))
       return c.json({ error: "Expiry must be a future date" }, 400);
     const roots = b.projectIds ?? null;
-    if (roots !== null && (!Array.isArray(roots) || !roots.length || roots.length > 100 || roots.some((id: unknown) =>
-      typeof id !== "string" || getItem(db, id)?.type !== "project" || !canSee(uid, id))))
+    if (!validProjects(uid, roots))
       return c.json({ error: "Select accessible projects" }, 400);
     if ((db.get<{ n: number }>("SELECT count(*) AS n FROM api_tokens WHERE user_id = ? AND revoked = 0", [uid])?.n ?? 0) >= 100)
       return c.json({ error: "Revoke unused keys before creating more" }, 429);
@@ -2700,6 +2719,33 @@ export function buildTenantApp(
       expiresAt: b.expiresAt ? new Date(b.expiresAt).toISOString() : null, projectIds: roots, restOnly: true });
     return c.json({ token: result.token, ...result.row }, 201);
   });
+  api.patch("/keys/:id", requireHumanSession, async (c) => {
+    const uid = c.get("userId");
+    const id = c.req.param("id");
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        !Object.keys(body).length || Object.keys(body).some(k => k !== "scopes" && k !== "projectIds"))
+      return c.json({ error: "Only scopes and projectIds can be changed" }, 400);
+
+    const key = listTokens(db, uid).find(token => token.id === id);
+    if (!key) return c.json({ error: "Key not found" }, 404);
+    const scopes = "scopes" in body ? body.scopes : key.scopes;
+    const roots = "projectIds" in body ? body.projectIds : key.project_ids ?? null;
+    if (!validScopes(scopes)) return c.json({ error: "Select valid permissions" }, 400);
+    if ("projectIds" in body && !validProjects(uid, roots))
+      return c.json({ error: "Select accessible projects" }, 400);
+
+    // A member who cannot mint a new key can still reduce an existing grant.
+    if (c.get("role") !== "admin" && !membersCanCreateKeys() &&
+        (scopes.some(scope => !key.scopes.includes(scope)) ||
+         (key.project_ids && (roots === null || roots.some((root: string) => !key.project_ids!.includes(root))))))
+      return c.json({ error: "Your administrator has disabled expanding key permissions" }, 403);
+
+    db.run("UPDATE api_tokens SET scopes = ?, project_ids = ? WHERE id = ? AND user_id = ? AND revoked = 0",
+      [JSON.stringify(scopes), roots === null ? null : JSON.stringify(roots), id, uid]);
+    return c.json({ ok: true });
+  });
+
   api.delete("/keys/:id", requireHumanSession, (c) => {
     const row = db.get<{ user_id: string }>("SELECT user_id FROM api_tokens WHERE id = ?", [c.req.param("id")]);
     if (!row || row.user_id !== c.get("userId")) return c.json({ error: "not found" }, 404);

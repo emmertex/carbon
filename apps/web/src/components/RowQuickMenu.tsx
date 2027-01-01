@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Target, Eye, Flag, Trash2, ClipboardList, ChevronRight } from 'lucide-react';
+import { Check, Target, Eye, Flag, Trash2, Copy, ClipboardList, ChevronRight } from 'lucide-react';
 import {
   listUsers,
   listTags,
@@ -19,6 +19,7 @@ import {
 import { useQuery } from '@/hooks/useQuery';
 import { buildTagTree, type TagNode } from '@/lib/tagTree';
 import { mutate } from '@/lib/mutate';
+import { duplicateTask } from '@/lib/taskClipboard';
 import { itemTreeToMarkdown } from '@/lib/exportMarkdown';
 import { getCurrentUserId, useStore } from '@/lib/store';
 import { useFocusItem } from '@/hooks/useFocusItem';
@@ -303,6 +304,12 @@ export function RowQuickMenu({
             <div className="px-2 py-1 text-xs text-text-faint">No tags yet</div>
           ))}
 
+        {item.type === 'task' && !item.sys_kind && (
+          <button className={itemCls} onClick={() => { onClose(); duplicateTask(itemId); }}>
+            <Copy size={14} className="text-text-faint" />
+            <span className="flex-1 text-left">Duplicate</span>
+          </button>
+        )}
         <button onClick={copyMarkdown} className={cn(itemCls, 'mt-1 border-t border-border')}>
           <ClipboardList size={14} className="text-text-faint" />
           <span className="flex-1 text-left">Copy as Markdown</span>
