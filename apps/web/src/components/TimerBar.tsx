@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Square, Timer, Pause, Play, ChevronRight, StickyNote, Satellite } from 'lucide-react';
 import {
   getTimeContext,
+  earlierStartOptions,
+  moveStartEarlier,
   getItem,
   trackedMs,
   pauseNow,
@@ -52,6 +54,7 @@ export function TimerBar() {
       return {
         ctx,
         startMs,
+        earlier: earlierStartOptions(db, ctx),
         pausedMs,
         project: getItem(db, ctx.session.item_id),
         task: ctx.task ? getItem(db, ctx.task.item_id) : null,
@@ -103,7 +106,7 @@ export function TimerBar() {
 
   return (
     <div className="border-b border-border bg-accent-soft">
-      <div className="relative flex items-center gap-2 px-4 py-1.5 text-sm">
+      <div className="relative flex flex-wrap items-center gap-2 px-4 py-1.5 text-sm">
         <Timer size={15} className={cn('shrink-0', ctx.paused ? 'text-text-muted' : 'text-accent')} />
 
       <button
@@ -126,6 +129,22 @@ export function TimerBar() {
         </span>
       ) : (
         <span className="shrink-0 tabular-nums text-accent">{formatDuration(elapsed)}</span>
+      )}
+
+      {data.earlier.length > 0 && (
+        <div role="group" aria-label="Start earlier" className="flex gap-1 max-md:order-last max-md:w-full">
+          {data.earlier.map((minutes) => (
+            <button
+              key={minutes}
+              type="button"
+              title={`Move start back ${minutes} min`}
+              onClick={() => mutate((db, dev) => moveStartEarlier(db, dev, ctx, minutes))}
+              className="rounded-md border border-border px-2 py-0.5 text-xs font-medium tabular-nums hover:bg-surface-2"
+            >
+              −{minutes}m
+            </button>
+          ))}
+        </div>
       )}
 
       {gpsOn && (

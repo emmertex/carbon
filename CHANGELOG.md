@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.2
+
+- Move a new timer’s start back by 5, 15 or 30 minutes from the timer bar. If less time is free, the buttons show the available whole minutes without overlapping earlier work.
+
 ## v2.0.0 · testing
 
 - Expand and collapse whole branches in Today, Inbox, Flagged, All Tasks and saved views. Focus still makes the selected item the parent for new tasks. Plan and Forecast retain their own GTD grouping.

@@ -7,6 +7,8 @@ import type { TimeLog } from './types';
 import {
   startSession,
   startTask,
+  earlierStartOptions,
+  moveStartEarlier,
   stopActive,
   pauseNow,
   pauseBefore,
@@ -180,6 +182,54 @@ function mkLog(
     deleted: false,
   });
 }
+
+
+test('earlier starts offer only distinct whole minutes before the nearest tracked block', () => {
+  const db = openMemoryDb();
+  mkLog(db, { kind: 'session', item: 'current', start: at(60) });
+  mkLog(db, { kind: 'session', item: 'other', user: 'other-user', start: at(0), end: at(60) });
+  const ctx = getTimeContext(db, U);
+  assert.deepEqual(earlierStartOptions(db, ctx), [5, 15, 30]);
+  for (const [gap, expected] of [
+    [22, [5, 15, 22]], [15, [5, 15]], [12.9, [5, 12]], [5, [5]], [3, [3]], [0.9, []],
+  ] as const) {
+    mkLog(db, { kind: 'session', item: 'previous', start: at(59 - gap), end: at(60 - gap) });
+    assert.deepEqual(earlierStartOptions(db, ctx), expected);
+  }
+});
+
+test('moving the start updates both logs once and rechecks newly synced time', () => {
+  const db = openMemoryDb();
+  const project = createItem(db, A, { title: 'project', type: 'project' });
+  const task = createItem(db, A, { title: 'task', type: 'task', parentId: project.id });
+  const segment = startTask(db, A, task.id, U);
+  const ctx = getTimeContext(db, U);
+  const before = (minutes: number) => new Date(Date.parse(segment.start_time) - minutes * 60_000).toISOString();
+  assert.deepEqual(earlierStartOptions(db, ctx), [5, 15, 30]);
+  mkLog(db, { kind: 'task', item: 'legacy', start: before(20), end: before(8) });
+  moveStartEarlier(db, A, ctx, 15);
+  assert.equal(getTimeContext(db, U).session?.start_time, before(0));
+  moveStartEarlier(db, A, ctx, 8);
+  moveStartEarlier(db, A, ctx, 8);
+  const updated = getTimeContext(db, U);
+  assert.equal(updated.session?.start_time, before(8));
+  assert.equal(updated.task?.start_time, before(8));
+  assert.deepEqual(earlierStartOptions(db, updated), []);
+});
+
+test('parked time is free, and switching tasks cannot backdate the project', () => {
+  const db = openMemoryDb();
+  const old = mkLog(db, { kind: 'session', item: 'old', start: at(0) });
+  mkLog(db, { kind: 'pause', session: old.id, item: 'old', start: at(20), note: 'suspend' });
+  const current = mkLog(db, { kind: 'session', item: 'current', start: at(30) });
+  const ctx = getTimeContext(db, U);
+  assert.deepEqual(earlierStartOptions(db, ctx), [5, 10]);
+  mkLog(db, { kind: 'task', session: current.id, item: 'next', start: at(31) });
+  moveStartEarlier(db, A, ctx, 10);
+  const switched = getTimeContext(db, U);
+  assert.equal(switched.session?.start_time, at(30));
+  assert.deepEqual(earlierStartOptions(db, switched), []);
+});
 
 function allSessions(db: Mem): TimeLog[] {
   return db

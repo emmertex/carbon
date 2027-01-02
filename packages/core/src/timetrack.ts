@@ -159,6 +159,10 @@ function suspend(db: Db, dev: string, session: TimeLog): void {
 
 /** Start / continue a project session with no active task (general project time). */
 export function startSession(db: Db, dev: string, projectId: string, userId: string | null): TimeLog {
+  return beginSession(db, dev, projectId, userId).session;
+}
+
+function beginSession(db: Db, dev: string, projectId: string, userId: string | null) {
   const ctx = getTimeContext(db, userId);
   if (ctx.session && ctx.session.item_id === projectId) {
     if (ctx.paused) {
@@ -167,16 +171,17 @@ export function startSession(db: Db, dev: string, projectId: string, userId: str
     }
     const t = openTaskRow(db, ctx.session.id);
     if (t) closeLog(db, dev, t, iso());
-    return ctx.session;
+    return { session: ctx.session, fresh: false };
   }
   if (ctx.session) suspend(db, dev, ctx.session); // park current (resumable)
   const resumable = ctx.suspended.find((s) => s.item_id === projectId);
   if (resumable) {
     const sp = suspendPause(db, resumable.id);
     if (sp) closeLog(db, dev, sp, iso()); // resume the parked session
-    return resumable;
+    return { session: resumable, fresh: false };
   }
-  return emit(db, dev, makeLog({ kind: 'session', itemId: projectId, userId, sessionId: null, start: iso(), end: null }));
+  const session = emit(db, dev, makeLog({ kind: 'session', itemId: projectId, userId, sessionId: null, start: iso(), end: null }));
+  return { session, fresh: true };
 }
 
 /** Resume a specific parked session (for the UI's suspended chips). */
@@ -188,11 +193,63 @@ export function resumeSuspended(db: Db, dev: string, userId: string | null, sess
 
 /** Start a task timer — opens/keeps the task's project session and a segment. */
 export function startTask(db: Db, dev: string, taskId: string, userId: string | null): TimeLog {
-  const session = startSession(db, dev, sessionAnchor(db, taskId), userId);
+  const { session, fresh } = beginSession(db, dev, sessionAnchor(db, taskId), userId);
   const t = openTaskRow(db, session.id);
   if (t && t.item_id === taskId) return t; // already tracking this task
   if (t) closeLog(db, dev, t, iso());
-  return emit(db, dev, makeLog({ kind: 'task', itemId: taskId, userId, sessionId: session.id, start: iso(), end: null }));
+  return emit(db, dev, makeLog({ kind: 'task', itemId: taskId, userId, sessionId: session.id, start: fresh ? session.start_time : iso(), end: null }));
+}
+
+/** Only extend a fresh block. A task switch must never take earlier project time. */
+export function earlierStartOptions(db: Db, ctx: TimeContext): number[] {
+  const { session, task } = ctx;
+  if (!session || ctx.paused || session.start_time !== session.created_at) return [];
+  if (task && task.start_time !== session.start_time) return [];
+  if (db.get(
+    `SELECT 1 FROM time_logs WHERE session_id = ? AND deleted = 0
+       AND kind IN ('task', 'pause') AND id <> ? LIMIT 1`,
+    [session.id, task?.id ?? ''],
+  )) return [];
+
+  const start = ms(session.start_time);
+  let boundary = start - 30 * 60_000;
+  const uw = userClause(session.user_id);
+  // Include standalone task logs as well as project time across all projects.
+  const rows = db.all<TLRow>(
+    `SELECT * FROM time_logs WHERE deleted = 0 AND ${uw.c}
+       AND kind IN ('session', 'task') AND start_time < ?
+       AND (end_time IS NULL OR end_time > ?)`,
+    [...uw.p, session.start_time, isoAt(boundary)],
+  );
+  for (const row of rows) {
+    let end = Math.min(start, row.end_time ? ms(row.end_time) : start);
+    if (row.kind === 'session') {
+      // A parked session can span the entire gap without tracking any of it.
+      for (const pause of sessionRows(db, row.id, 'pause').reverse()) {
+        if (ms(pause.start_time) < end && (!pause.end_time || ms(pause.end_time) >= end)) {
+          end = ms(pause.start_time);
+        }
+      }
+    }
+    if (end > ms(row.start_time)) boundary = Math.max(boundary, end);
+  }
+  const free = Math.floor((start - boundary) / 60_000);
+  if (free < 1) return [];
+  return [...[5, 15].filter((minutes) => minutes < free), free];
+}
+
+export function moveStartEarlier(db: Db, dev: string, expected: TimeContext, minutes: number): void {
+  if (!expected.session) return;
+  const ctx = getTimeContext(db, expected.session.user_id);
+  const { session, task } = ctx;
+  if (!session || session.id !== expected.session.id || task?.id !== expected.task?.id ||
+      session.start_time !== expected.session.start_time || !earlierStartOptions(db, ctx).includes(minutes)) return;
+
+  const start_time = isoAt(ms(session.start_time) - minutes * 60_000);
+  db.transaction(() => {
+    emit(db, dev, { ...session, start_time });
+    if (task) emit(db, dev, { ...task, start_time });
+  });
 }
 
 /** Stop the active session entirely (closes any open task and pause). */
